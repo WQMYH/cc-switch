@@ -366,9 +366,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 显式固定镜像版本（与 release.yml 的 macos-15、wsl2-nightly.yml 的 windows-2025 对齐），
-        # 避免 *-latest 静默滚动引入性能或环境回归。
-        os: [ubuntu-22.04, windows-2025, macos-15]
+        # 固定镜像版本和 macOS x64 架构，避免 ARM64 托管资源不足取消检查。
+        # 保留三个操作系统的相同检查；此项不声明 ARM64 已验证。
+        os: [ubuntu-22.04, windows-2025, macos-15-intel]
     steps:
       - name: Determine backend check scope
         id: scope
