@@ -550,7 +550,10 @@ export function AppsPage() {
         }
         actions={
           <>
-            <span className="whitespace-nowrap text-caption text-fg-3">
+            <span
+              className="min-w-0 truncate text-caption text-fg-3"
+              title={lastChecked}
+            >
               {lastChecked}
             </span>
             {(updatableCount > 0 || tools.batchAction) && (
