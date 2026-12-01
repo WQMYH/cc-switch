@@ -222,8 +222,8 @@ describe("SessionManagerPage", () => {
         sessionId: "hermes-1",
         title: "Hermes Session",
         projectDir: null,
-        createdAt: now - 4 * HOUR,
-        lastActiveAt: now - 4 * HOUR,
+        createdAt: now - 24 * HOUR,
+        lastActiveAt: now - 24 * HOUR,
         sourcePath: "/mock/hermes/state.db",
       },
     ];
@@ -487,6 +487,8 @@ describe("SessionManagerPage", () => {
     await waitFor(() => expect(sync).toHaveBeenCalledTimes(1));
 
     // 列表内容不变（正文可能变了）：刷新后仍要再同步一次
+    // 本组用例冻结了 Date；模拟刷新发生在后一个时刻。
+    vi.setSystemTime(Date.now() + 1);
     await userEvent.click(
       screen.getByRole("button", { name: "会话的更多操作" }),
     );
@@ -622,6 +624,9 @@ describe("SessionManagerPage", () => {
       within(sessionList()).getByRole("heading", { name: "今天" }),
     ).toBeInTheDocument();
     expect(
+      within(sessionList()).getByRole("heading", { name: "昨天" }),
+    ).toBeInTheDocument();
+    expect(
       within(sessionList()).getByRole("heading", { name: "更早" }),
     ).toBeInTheDocument();
   });
@@ -639,8 +644,9 @@ describe("SessionManagerPage", () => {
         hermes: false,
         pi: false,
         mcode: false,
-        kimi: false,
+        qoder: false,
         dsh: false,
+        kimi: false,
         agy: false,
         omp: false,
         copilot: false,

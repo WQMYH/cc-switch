@@ -37,7 +37,7 @@ vi.mock("@tanstack/react-virtual", () => ({
   }),
 }));
 
-const PROJECT = "/Users/yovinchen/Projects/demo-app";
+const PROJECT = "/Users/example/Projects/demo-app";
 
 const meta = (providerId: string): SessionMeta => ({
   providerId,

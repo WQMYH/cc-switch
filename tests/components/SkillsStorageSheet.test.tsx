@@ -38,7 +38,7 @@ vi.mock("@/hooks/useSettings", () => ({
 
 vi.mock("@/hooks/useSkills", () => ({
   useInstalledSkills: () => ({ data: m.installed }),
-  useCcSwitchSkillsDir: () => ({ data: "/Users/jason/.cc-switch/skills" }),
+  useCcSwitchSkillsDir: () => ({ data: "/Users/example/.cc-switch/skills" }),
   useResyncSkillsToApps: () => ({ mutateAsync: m.resync, isPending: false }),
   useIsResyncingSkills: () => false,
 }));

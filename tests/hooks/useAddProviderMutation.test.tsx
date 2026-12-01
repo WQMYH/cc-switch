@@ -78,6 +78,53 @@ beforeEach(() => {
 });
 
 describe("useAddProviderMutation", () => {
+  it("rejects a ZCode provider without a key even when it has legacy Codex config", async () => {
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useAddProviderMutation("zcode"), {
+      wrapper,
+    });
+    const settingsConfig = {
+      auth: { OPENAI_API_KEY: "fixture-key" },
+      config: 'model = "fixture-model"',
+    };
+
+    await act(async () => {
+      await expect(
+        result.current.mutateAsync({ name: "API fixture", settingsConfig }),
+      ).rejects.toThrow("Provider key is required for zcode");
+    });
+
+    expect(apiMocks.add).not.toHaveBeenCalled();
+    expect(uuidMocks.generateUUID).not.toHaveBeenCalled();
+  });
+
+  it("preserves a native ZCode provider key and still rejects a missing native key", async () => {
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useAddProviderMutation("zcode"), {
+      wrapper,
+    });
+    const nativeProvider = {
+      name: "Native fixture",
+      settingsConfig: { kind: "openai-responses", options: {}, models: {} },
+    };
+
+    const provider = await act(async () =>
+      result.current.mutateAsync({
+        ...nativeProvider,
+        providerKey: "personal:fixture",
+      }),
+    );
+    expect(provider.provider.id).toBe("personal:fixture");
+    expect(provider.alreadyExisted).toBe(false);
+    await act(async () => {
+      await expect(result.current.mutateAsync(nativeProvider)).rejects.toThrow(
+        "Provider key is required for zcode",
+      );
+    });
+    expect(apiMocks.add).toHaveBeenCalledOnce();
+    expect(uuidMocks.generateUUID).not.toHaveBeenCalled();
+  });
+
   it("adds an agy profile without silently activating it", async () => {
     const { wrapper } = createWrapper();
     const { result } = renderHook(() => useAddProviderMutation("agy"), {
@@ -93,6 +140,38 @@ describe("useAddProviderMutation", () => {
     expect(apiMocks.add).toHaveBeenCalledWith(
       expect.objectContaining({ name: "Relay" }),
       "agy",
+      false,
+      undefined,
+    );
+  });
+
+  it("saves a DSH ChatGPT binding as a draft even when the caller requests live config", async () => {
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useAddProviderMutation("dsh"), {
+      wrapper,
+    });
+    await act(async () =>
+      result.current.mutateAsync({
+        name: "ChatGPT fixture",
+        providerKey: "chatgpt",
+        settingsConfig: {
+          api: "openai-responses",
+          models: { "fixture-model": { name: "Fixture model" } },
+        },
+        meta: {
+          providerType: "codex_oauth",
+          authBinding: {
+            source: "managed_account",
+            authProvider: "codex_oauth",
+            accountId: "fixture-account",
+          },
+        },
+        addToLive: true,
+      }),
+    );
+    expect(apiMocks.add).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "chatgpt" }),
+      "dsh",
       false,
       undefined,
     );

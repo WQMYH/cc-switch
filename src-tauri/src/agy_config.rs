@@ -1003,27 +1003,9 @@ pub(crate) fn create_dir_link(target: &Path, link: &Path) -> Result<(), AppError
     if std::os::windows::fs::symlink_dir(target, link).is_ok() {
         return Ok(());
     }
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let status = Command::new("cmd")
-        .arg("/C")
-        .arg("mklink")
-        .arg("/J")
-        .arg(link)
-        .arg(target)
-        .creation_flags(CREATE_NO_WINDOW)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map_err(|e| AppError::io(link, e))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(AppError::Message(format!(
-            "无法创建目录链接: {}",
-            link.display()
-        )))
-    }
+    crate::services::skill::SkillService::create_junction(target, link).map_err(|error| {
+        AppError::Message(format!("无法创建目录链接: {}: {error}", link.display()))
+    })
 }
 
 pub(crate) fn remove_link(link: &Path) -> Result<(), AppError> {

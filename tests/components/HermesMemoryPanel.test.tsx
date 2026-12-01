@@ -25,7 +25,7 @@ vi.mock("@/hooks/useHermes", () => ({
     isError: false,
   }),
   useHermesMemoryLimits: () => ({ data: mocks.limits }),
-  useHermesConfigDir: () => ({ data: "/Users/octocat/.hermes" }),
+  useHermesConfigDir: () => ({ data: "/Users/example/.hermes" }),
   useOpenHermesWebUI: () => mocks.openWebUI,
   useSaveHermesMemory: () => ({ mutateAsync: mocks.save, isPending: false }),
   useToggleHermesMemoryEnabled: () => ({

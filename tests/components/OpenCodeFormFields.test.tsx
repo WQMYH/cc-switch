@@ -1005,6 +1005,20 @@ describe("OpenCodeFormFields", () => {
     });
   });
 
+  it("does not offer compatibility options for managed-account DSH models", () => {
+    renderOpenCodeForm({
+      modelDialect: "dsh",
+      modelsOnly: true,
+      models: { "fixture-model": { name: "Fixture" } },
+    });
+
+    expandFirstModel();
+    expect(screen.queryByText("pi.form.compatibility")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "pi.form.addCompatibilityOption" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("keeps compatibility out of OpenCode models", () => {
     renderOpenCodeForm();
     expandFirstModel();

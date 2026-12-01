@@ -29,7 +29,7 @@ import {
 } from "@/components/sessions/reader/turns";
 import { call, fixtures, msg, result, text, thinking } from "./helpers";
 
-const PROJECT = "/Users/yovinchen/Projects/demo-app";
+const PROJECT = "/Users/example/Projects/demo-app";
 
 const toolStep = (
   callBlock: ToolCallBlock | undefined,

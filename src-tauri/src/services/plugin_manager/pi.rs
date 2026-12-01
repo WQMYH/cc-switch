@@ -589,7 +589,7 @@ mod tests {
         assert_eq!(source_kind("ssh://git@host/o/r"), SourceKind::Git);
         assert_eq!(source_kind("./pkg"), SourceKind::Local);
         assert_eq!(source_kind("~/dev/pkg"), SourceKind::Local);
-        assert_eq!(source_kind(r"C:\dev\pkg"), SourceKind::Local);
+        assert_eq!(source_kind(r"Z:\fixture-source\pkg"), SourceKind::Local);
     }
 
     #[test]
@@ -606,7 +606,7 @@ mod tests {
             name_from_source("https://github.com/o/pi-tools.git"),
             "pi-tools"
         );
-        assert_eq!(name_from_source(r"C:\dev\my-pkg\"), "my-pkg");
+        assert_eq!(name_from_source(r"Z:\fixture-source\my-pkg\"), "my-pkg");
         assert_eq!(name_from_source("./my-pkg"), "my-pkg");
     }
 

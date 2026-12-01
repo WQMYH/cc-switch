@@ -56,6 +56,8 @@ pub struct VisibleApps {
     #[serde(default = "default_true")]
     pub mcode: bool,
     #[serde(default = "default_true")]
+    pub qoder: bool,
+    #[serde(default = "default_true")]
     pub kimi: bool,
     #[serde(default = "default_true")]
     pub dsh: bool,
@@ -84,6 +86,7 @@ impl Default for VisibleApps {
             hermes: false, // 默认不显示，需用户手动启用
             pi: true,
             mcode: true,
+            qoder: true,
             kimi: true,
             dsh: true,
             agy: true,
@@ -699,6 +702,8 @@ pub struct AppSettings {
     /// 当前 Hermes 供应商 ID（本地存储，保持结构一致）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current_provider_hermes: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_provider_dsh: Option<String>,
     /// 当前 Antigravity CLI 供应商 ID
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current_provider_agy: Option<String>,
@@ -840,6 +845,7 @@ impl Default for AppSettings {
             current_provider_opencode: None,
             current_provider_openclaw: None,
             current_provider_hermes: None,
+            current_provider_dsh: None,
             current_provider_agy: None,
             current_provider_copilot: None,
             current_provider_zcode: None,
@@ -866,11 +872,7 @@ impl AppSettings {
 
     fn settings_path() -> Option<PathBuf> {
         // settings.json 保留用于旧版本迁移和无数据库场景
-        Some(
-            crate::config::get_home_dir()
-                .join(".cc-switch")
-                .join("settings.json"),
-        )
+        Some(crate::data_paths::device_dir().join("settings.json"))
     }
 
     fn normalize_paths(&mut self) {

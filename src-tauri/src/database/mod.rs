@@ -57,6 +57,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 /// 每次修改表结构时递增，并在 schema.rs 中添加相应的迁移逻辑
 pub(crate) const SCHEMA_VERSION: i32 = 30;
 
+/// The user's one-time exception applied only to the additive v25 → v26
+/// migration. Later migrations retain the normal, single-snapshot policy.
+fn needs_pre_migration_backup(current: i32, target: i32) -> bool {
+    current > 0 && current < target && (current, target) != (25, 26)
+}
+
 /// 安全地序列化 JSON，避免 unwrap panic
 pub(crate) fn to_json_string<T: Serialize>(value: &T) -> Result<String, AppError> {
     serde_json::to_string(value)
@@ -181,6 +187,20 @@ fn register_db_change_hook(conn: &Connection, cache: Arc<read_cache::ProxyReadCa
 }
 
 impl Database {
+    pub(crate) fn open_preview() -> Result<Self, AppError> {
+        let conn = Connection::open_with_flags(
+            get_app_config_dir().join("cc-switch.db"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .map_err(|error| AppError::Database(error.to_string()))?;
+        Ok(Self {
+            conn: Arc::new(Mutex::new(conn)),
+            read_cache: Arc::default(),
+            route_revisions: Arc::default(),
+            log_count_cache: Arc::new(Mutex::new(None)),
+        })
+    }
+
     /// Requests capture this before reading routing policy so an overlapping
     /// policy change cannot stamp an old selection with the new revision.
     pub(crate) fn route_revision(&self, app: &AppType) -> u64 {
@@ -279,30 +299,46 @@ impl Database {
             read_cache,
             route_revisions: Arc::default(),
         };
-        db.create_tables()?;
-
-        // Pre-migration backup: only when upgrading from an existing database
-        {
+        // Skip the extra snapshot only for the additive v25 → v26 migration.
+        let pending_migration_backup = {
             let conn = lock_conn!(db.conn);
             let version = Self::get_user_version(&conn)?;
             drop(conn);
-            if version > 0 && version < SCHEMA_VERSION {
+            if needs_pre_migration_backup(version, SCHEMA_VERSION) {
                 log::info!(
                     "Creating pre-migration database backup (v{version} → v{SCHEMA_VERSION})"
                 );
-                if let Err(e) = db.backup_database_file() {
-                    log::warn!("Pre-migration backup failed, continuing migration: {e}");
+                match db.begin_safety_backup() {
+                    Ok(backup) => Some(backup),
+                    Err(e) => {
+                        log::warn!("Pre-migration backup failed, continuing migration: {e}");
+                        None
+                    }
                 }
+            } else {
+                None
             }
-        }
+        };
 
-        db.apply_schema_migrations()?;
-        if let Err(e) = db.ensure_incremental_auto_vacuum() {
-            log::warn!("Failed to ensure incremental auto-vacuum: {e}");
-        }
+        db.initialize_schema()?;
+        // A pre-migration safety snapshot also protects a following VACUUM;
+        // do not replace or prune it between the two startup operations.
+        let auto_vacuum_ready =
+            match db.ensure_incremental_auto_vacuum_inner(pending_migration_backup.is_some()) {
+                Ok(_) => true,
+                Err(e) => {
+                    log::warn!("Failed to ensure incremental auto-vacuum: {e}");
+                    false
+                }
+            };
         db.ensure_model_pricing_seeded()?;
         if let Err(e) = crate::services::model_pricing::sync_local_model_pricing(&db) {
             log::warn!("Failed to sync local model pricing file: {e}");
+        }
+        if auto_vacuum_ready {
+            if let Some(backup) = pending_migration_backup {
+                backup.complete();
+            }
         }
 
         // Log rollup/pruning and vacuum run in periodic_backup_if_needed after
@@ -409,7 +445,10 @@ impl Database {
         Ok(true)
     }
 
-    pub(crate) fn ensure_incremental_auto_vacuum(&self) -> Result<bool, AppError> {
+    fn ensure_incremental_auto_vacuum_inner(
+        &self,
+        safety_backup_already_held: bool,
+    ) -> Result<bool, AppError> {
         let mode = {
             let conn = lock_conn!(self.conn);
             Self::get_auto_vacuum_mode(&conn)?
@@ -422,17 +461,22 @@ impl Database {
             let conn = lock_conn!(self.conn);
             Self::has_user_tables(&conn)?
         };
-        if has_tables {
+        let pending_backup = if has_tables && !safety_backup_already_held {
             log::info!(
                 "Detected auto_vacuum={mode}, rebuilding database to enable incremental vacuum"
             );
-            self.backup_database_file()?;
-        }
+            Some(self.begin_safety_backup()?)
+        } else {
+            None
+        };
 
         let rebuilt = {
             let conn = lock_conn!(self.conn);
             Self::ensure_incremental_auto_vacuum_on_conn(&conn)?
         };
+        if let Some(backup) = pending_backup {
+            backup.complete();
+        }
 
         if rebuilt {
             log::info!("Incremental auto-vacuum enabled after database rebuild");

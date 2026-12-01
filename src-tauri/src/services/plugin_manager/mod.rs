@@ -1900,11 +1900,11 @@ enabled = false
     fn failure_detail_summarizes_node_crash() {
         let minified = "var a=1;".repeat(20_000);
         let stderr = format!(
-            "file:///D:/npm/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk.js:47\n\
+            "file:///Z:/fixture-npm/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk.js:47\n\
              {minified}\n\
              \u{20}   ^\n\n\
              TypeError: Cannot read properties of undefined (reading 'bind')\n\
-             \u{20}   at file:///D:/npm/chunk.js:277:6032\n\
+             \u{20}   at file:///Z:/fixture-npm/chunk.js:277:6032\n\
              \u{20}   at ModuleJobSync.runSync (node:internal/modules/esm/module_job:395:35)\n\n\
              Node.js v22.12.0\n"
         );
@@ -2194,7 +2194,7 @@ enabled = false
             Some(fake_wsl.path().join("home").join("jane").join("b"))
         );
         assert_eq!(
-            resolve_cli_path("/home/C:/evil", Some(fake_wsl.path())),
+            resolve_cli_path("/home/example/C:/evil", Some(fake_wsl.path())),
             None
         );
     }

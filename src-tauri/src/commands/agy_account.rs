@@ -550,8 +550,8 @@ mod tests {
             "env -u GEMINI_API_KEY -u GOOGLE_GEMINI_BASE_URL agy"
         );
         assert_eq!(
-            format_unix_login_command(Some(Path::new("/Users/o'neil/.local/bin/agy")), &[]),
-            "env -u GEMINI_API_KEY -u GOOGLE_GEMINI_BASE_URL '/Users/o'\\''neil/.local/bin/agy'"
+            format_unix_login_command(Some(Path::new("/Users/example'neil/.local/bin/agy")), &[]),
+            "env -u GEMINI_API_KEY -u GOOGLE_GEMINI_BASE_URL '/Users/example'\\''neil/.local/bin/agy'"
         );
 
         // 全局代理带进登录终端（Go 版 agy 不读系统代理），值按单引号转义

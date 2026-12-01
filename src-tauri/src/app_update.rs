@@ -29,6 +29,27 @@ struct PendingUpdate {
     bytes: Vec<u8>,
 }
 
+// `download()` verifies against the release signature in the Update object.
+// A cached payload must never be paired with different manifest metadata.
+#[derive(Debug, PartialEq, Eq)]
+struct ReleaseIdentity<'a> {
+    version: &'a str,
+    signature: &'a str,
+    download_url: &'a url::Url,
+    target: &'a str,
+}
+
+impl<'a> From<&'a Update> for ReleaseIdentity<'a> {
+    fn from(update: &'a Update) -> Self {
+        Self {
+            version: &update.version,
+            signature: &update.signature,
+            download_url: &update.download_url,
+            target: &update.target,
+        }
+    }
+}
+
 static PENDING: Mutex<Option<PendingUpdate>> = Mutex::new(None);
 static DOWNLOADING: AtomicBool = AtomicBool::new(false);
 /// 弹窗、关于页、托盘三个入口共用：同一时间只能有一次安装（安装会替换应用、做退出清理）。
@@ -69,7 +90,12 @@ fn platform_supports_self_install() -> bool {
     std::env::var_os("APPIMAGE").is_some()
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
+fn platform_supports_self_install() -> bool {
+    crate::commands::is_registered_msi_installation()
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 fn platform_supports_self_install() -> bool {
     true
 }
@@ -88,7 +114,7 @@ fn pending_guard() -> std::sync::MutexGuard<'static, Option<PendingUpdate>> {
 
 /// 已下载、待安装的版本；开关关着时视为没有。
 pub fn ready() -> Option<ReadyUpdate> {
-    if !enabled() {
+    if !enabled() || !auto_install_supported() {
         return None;
     }
     pending_guard().as_ref().map(|pending| ReadyUpdate {
@@ -109,10 +135,10 @@ pub fn status(routing_in_use: bool) -> AutoUpdateStatus {
 
 /// 缓存里这个版本的安装包（复制一份）。不从缓存取走：安装失败时还能再装，离线也能重试；
 /// 安装成功进程就退出了，缓存不用清。
-pub fn pending_bytes_for(version: &str) -> Option<Vec<u8>> {
+pub fn pending_bytes_for(update: &Update) -> Option<Vec<u8>> {
     pending_guard()
         .as_ref()
-        .filter(|pending| pending.update.version == version)
+        .filter(|pending| ReleaseIdentity::from(&pending.update) == ReleaseIdentity::from(update))
         .map(|pending| pending.bytes.clone())
 }
 
@@ -181,6 +207,9 @@ impl Drop for DownloadingFlag {
 /// 检查并下载最新版本，放进缓存，然后通知前端和托盘。已经下好同一版本就直接返回。
 /// 同时只跑一份：正在下载时再调用，返回当前缓存（可能为空）。
 pub async fn download_latest(app: &AppHandle) -> Result<Option<ReadyUpdate>, String> {
+    if !auto_install_supported() {
+        return Ok(None);
+    }
     if DOWNLOADING.swap(true, Ordering::SeqCst) {
         return Ok(ready());
     }
@@ -196,10 +225,15 @@ pub async fn download_latest(app: &AppHandle) -> Result<Option<ReadyUpdate>, Str
         return Ok(None);
     };
 
-    let cached_same_version = pending_guard()
-        .as_ref()
-        .is_some_and(|pending| pending.update.version == update.version);
-    if cached_same_version {
+    #[cfg(target_os = "windows")]
+    if !crate::commands::is_owned_msi_url(&update.download_url) {
+        return Err("更新包不是本项目发布的 MSI，已停止下载".to_string());
+    }
+
+    let cached_same_release = pending_guard().as_ref().is_some_and(|pending| {
+        ReleaseIdentity::from(&pending.update) == ReleaseIdentity::from(&update)
+    });
+    if cached_same_release {
         return Ok(ready());
     }
 
@@ -209,6 +243,14 @@ pub async fn download_latest(app: &AppHandle) -> Result<Option<ReadyUpdate>, Str
         .download(|_, _| {}, || {})
         .await
         .map_err(|e| format!("下载更新失败: {e}"))?;
+    #[cfg(target_os = "windows")]
+    crate::commands::require_verified_msi_update(
+        &update.download_url,
+        &update.signature,
+        &update.version,
+        &bytes,
+        crate::commands::is_registered_msi_installation(),
+    )?;
     log::info!("应用更新已下载，等待用户确认安装: {}", update.version);
 
     let ready_update = ReadyUpdate {
@@ -246,6 +288,57 @@ pub fn spawn_background_loop(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cached_bytes_are_bound_to_all_verified_manifest_fields() {
+        let url = url::Url::parse(
+            "https://github.com/WQMYH/cc-switch/releases/download/v4.0.33/cc-switch.msi",
+        )
+        .unwrap();
+        let other_url = url::Url::parse(
+            "https://github.com/WQMYH/cc-switch/releases/download/v4.0.33/other.msi",
+        )
+        .unwrap();
+        let original = ReleaseIdentity {
+            version: "4.0.33",
+            signature: "signature-a",
+            download_url: &url,
+            target: "windows-x86_64",
+        };
+        fn identity<'a>(
+            version: &'a str,
+            signature: &'a str,
+            download_url: &'a url::Url,
+            target: &'a str,
+        ) -> ReleaseIdentity<'a> {
+            ReleaseIdentity {
+                version,
+                signature,
+                download_url,
+                target,
+            }
+        }
+        assert_eq!(
+            original,
+            identity("4.0.33", "signature-a", &url, "windows-x86_64")
+        );
+        assert_ne!(
+            original,
+            identity("4.0.34", "signature-a", &url, "windows-x86_64")
+        );
+        assert_ne!(
+            original,
+            identity("4.0.33", "signature-b", &url, "windows-x86_64")
+        );
+        assert_ne!(
+            original,
+            identity("4.0.33", "signature-a", &other_url, "windows-x86_64")
+        );
+        assert_ne!(
+            original,
+            identity("4.0.33", "signature-a", &url, "windows-aarch64")
+        );
+    }
 
     #[test]
     fn only_one_install_runs_at_a_time_and_failure_releases_it() {

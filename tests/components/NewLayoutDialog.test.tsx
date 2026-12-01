@@ -79,7 +79,7 @@ describe("NewLayoutDialog", () => {
     );
     await waitFor(() =>
       expect(mocks.openExternal).toHaveBeenCalledWith(
-        "https://github.com/farion1231/cc-switch/releases/tag/v4.0.0",
+        "https://github.com/WQMYH/cc-switch/releases/tag/v4.0.0",
       ),
     );
     await waitFor(() =>
@@ -106,6 +106,7 @@ describe("NewLayoutDialog", () => {
     await waitFor(() =>
       expect(mocks.getAll).toHaveBeenCalledTimes(APP_IDS.length),
     );
+    for (const app of APP_IDS) expect(mocks.getAll).toHaveBeenCalledWith(app);
     expect(screen.queryByText("newLayoutNotice.title")).not.toBeInTheDocument();
   });
 

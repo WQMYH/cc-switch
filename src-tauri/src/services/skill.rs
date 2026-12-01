@@ -759,6 +759,14 @@ impl SkillService {
 
     // ========== 路径管理 ==========
 
+    // Claude Desktop has no Skills directory managed by CC Switch.
+    fn ensure_skill_app_supported(app: &AppType) -> Result<()> {
+        if *app == AppType::ClaudeDesktop {
+            return Err(anyhow!("Skills are not supported for {}", app.as_str()));
+        }
+        Ok(())
+    }
+
     /// 获取 SSOT 目录（根据设置返回 ~/.cc-switch/skills/ 或 ~/.agents/skills/）
     pub fn get_ssot_dir() -> Result<PathBuf> {
         let location = crate::settings::get_skill_storage_location();
@@ -787,6 +795,7 @@ impl SkillService {
 
     /// 获取应用的 skills 目录
     pub fn get_app_skills_dir(app: &AppType) -> Result<PathBuf> {
+        Self::ensure_skill_app_supported(app)?;
         // 目录覆盖：优先使用用户在 settings.json 中配置的 override 目录
         match app {
             AppType::Claude
@@ -991,6 +1000,7 @@ impl SkillService {
         skill: &DiscoverableSkill,
         current_app: &AppType,
     ) -> Result<InstalledSkill> {
+        Self::ensure_skill_app_supported(current_app)?;
         let ssot_dir = Self::get_ssot_dir()?;
 
         // 允许多级目录（如 a/b/c），但必须是安全的相对路径。
@@ -1561,6 +1571,7 @@ impl SkillService {
     /// 启用：复制到应用目录
     /// 禁用：从应用目录删除
     pub fn toggle_app(db: &Arc<Database>, id: &str, app: &AppType, enabled: bool) -> Result<()> {
+        Self::ensure_skill_app_supported(app)?;
         let _state_guard = skill_state_write_guard();
         // 获取当前 skill
         let mut skill = db
@@ -2048,6 +2059,9 @@ pub fn migrate_skills_to_ssot(db: &Arc<Database>) -> Result<usize> {
                 continue;
             }
             if let Ok(app) = row.app_type.parse::<AppType>() {
+                if SkillService::ensure_skill_app_supported(&app).is_err() {
+                    continue;
+                }
                 discovered
                     .entry(row.directory.clone())
                     .or_default()

@@ -91,12 +91,13 @@ fn make_auth_error(status: reqwest::StatusCode) -> UsageResult {
 // ── DeepSeek ────────────────────────────────────────────────
 // GET https://api.deepseek.com/user/balance
 // Response: { balance_infos: [{ currency, total_balance, granted_balance, topped_up_balance }], is_available }
+pub(crate) const DEEPSEEK_BALANCE_URL: &str = "https://api.deepseek.com/user/balance";
 
 async fn query_deepseek(api_key: &str) -> Result<UsageResult, String> {
     let client = crate::proxy::http_client::get();
 
     let request = client
-        .get("https://api.deepseek.com/user/balance")
+        .get(DEEPSEEK_BALANCE_URL)
         .header("Authorization", format!("Bearer {api_key}"))
         .header("Accept", "application/json")
         .timeout(Duration::from_secs(15));
@@ -111,7 +112,7 @@ async fn query_deepseek(api_key: &str) -> Result<UsageResult, String> {
 
 // `is_available` 只表示余额够不够调用，不代表 Key 失效（失效是 401/403，上面已处理），
 // 所以不拿它判 is_valid，否则零余额 / 欠费会被显示成「套餐已过期」；交给 UI 按余额红字显示（#8812）。
-fn parse_deepseek_balance(body: &serde_json::Value) -> UsageResult {
+pub(crate) fn parse_deepseek_balance(body: &serde_json::Value) -> UsageResult {
     let mut data = Vec::new();
 
     if let Some(infos) = body.get("balance_infos").and_then(|v| v.as_array()) {

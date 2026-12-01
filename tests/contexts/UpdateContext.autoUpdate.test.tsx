@@ -47,6 +47,7 @@ function Probe() {
 describe("UpdateProvider auto update", () => {
   beforeEach(() => {
     vi.useRealTimers();
+    mocks.status.supported = true;
     mocks.status.ready = null;
     mocks.status.enabled = false;
     mocks.status.downloading = false;
@@ -102,6 +103,29 @@ describe("UpdateProvider auto update", () => {
       () => expect(screen.getByTestId("probe")).toHaveTextContent("true:4.1.0"),
       { timeout: 3000 },
     );
+    expect(mocks.downloadAppUpdate).not.toHaveBeenCalled();
+  });
+
+  it("does not download for an unsupported managed or portable installation even when enabled", async () => {
+    vi.stubEnv("DEV", false);
+    mocks.status.enabled = true;
+    mocks.status.supported = false;
+    mocks.checkForUpdate.mockResolvedValue(available("4.1.0"));
+
+    render(
+      <UpdateProvider>
+        <Probe />
+      </UpdateProvider>,
+    );
+
+    await waitFor(
+      () => expect(screen.getByTestId("probe")).toHaveTextContent("true:4.1.0"),
+      { timeout: 3000 },
+    );
+    await act(async () => {
+      await ctx.refreshAutoUpdate();
+    });
+    expect(ctx.autoUpdateSupported).toBe(false);
     expect(mocks.downloadAppUpdate).not.toHaveBeenCalled();
   });
 

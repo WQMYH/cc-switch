@@ -318,7 +318,10 @@ export interface CodexCatalogModel {
 export type ClaudeApiKeyField = "ANTHROPIC_AUTH_TOKEN" | "ANTHROPIC_API_KEY";
 
 // 主页面显示的应用配置
-export type VisibleApps = Record<AppId, boolean>;
+export type VisibleApps = Omit<Record<AppId, boolean>, "dsh"> & {
+  dsh?: boolean;
+  qoder: boolean;
+};
 
 // WebDAV 同步状态
 export interface WebDavSyncStatus {
@@ -905,6 +908,8 @@ export interface UniversalProviderApps {
   claude: boolean;
   codex: boolean;
   gemini: boolean;
+  qoder?: boolean;
+  dsh?: boolean;
 }
 
 // Claude 模型配置
@@ -931,6 +936,8 @@ export interface UniversalProviderModels {
   claude?: ClaudeModelConfig;
   codex?: CodexModelConfig;
   gemini?: GeminiModelConfig;
+  qoder?: CodexModelConfig;
+  dsh?: CodexModelConfig;
 }
 
 // 统一供应商（跨应用共享配置）

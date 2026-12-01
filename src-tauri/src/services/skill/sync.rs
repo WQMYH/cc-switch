@@ -55,7 +55,7 @@ impl SkillService {
     /// 元字符按字面处理；`/V:OFF` 关掉 `!` 延迟展开，`/D` 不跑注册表里的 AutoRun。引号里
     /// 仍会展开的 `%` 直接拒绝（Windows 路径本来就不能含 `"`）。
     #[cfg(windows)]
-    pub(super) fn create_junction(src: &Path, dest: &Path) -> std::io::Result<()> {
+    pub(crate) fn create_junction(src: &Path, dest: &Path) -> std::io::Result<()> {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -293,9 +293,7 @@ impl SkillService {
     /// - Symlink: 仅使用 symlink
     /// - Copy: 仅使用文件复制
     pub fn sync_to_app_dir(directory: &str, app: &AppType) -> Result<()> {
-        if matches!(app, AppType::ClaudeDesktop) {
-            return Ok(());
-        }
+        Self::ensure_skill_app_supported(app)?;
 
         // directory 可能来自被污染的 DB 行（如同步导入的远端快照），join 前必须校验。
         let directory = Self::require_valid_directory(directory)?;
@@ -490,6 +488,7 @@ impl SkillService {
 
     /// 从应用目录删除 Skill（支持 symlink 和真实目录）
     pub fn remove_from_app(directory: &str, app: &AppType) -> Result<()> {
+        Self::ensure_skill_app_supported(app)?;
         Self::remove_from_app_preserving(directory, app, &[])
     }
 
@@ -543,6 +542,7 @@ impl SkillService {
 
     /// 同步所有已启用的 Skills 到指定应用
     pub fn sync_to_app(db: &Arc<Database>, app: &AppType) -> Result<()> {
+        Self::ensure_skill_app_supported(app)?;
         let _state_guard = skill_state_read_guard();
         Self::sync_to_app_unlocked(db, app).map(|_| ())
     }

@@ -29,3 +29,7 @@ copilot-api
 .history
 CODEBUDDY.md
 mainWindow.js
+/src-tauri/resources/dsh/
+/.runtime/dsh-native-control-*/
+/.runtime/
+/.codegraph/

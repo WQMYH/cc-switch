@@ -18,6 +18,10 @@ pub async fn fetch_models_with_token(
     token: &str,
     account_id: &str,
 ) -> Result<Vec<FetchedModel>, String> {
+    Ok(parse_models(fetch_model_values(token, account_id).await?))
+}
+
+async fn fetch_model_values(token: &str, account_id: &str) -> Result<Value, String> {
     let client = crate::proxy::http_client::get();
     let response = build_models_request(&client, token, account_id)
         .send()
@@ -35,7 +39,7 @@ pub async fn fetch_models_with_token(
         .await
         .map_err(|e| format!("Failed to parse response: {e}"))?;
 
-    Ok(parse_models(value))
+    Ok(value)
 }
 
 fn build_models_request(
@@ -53,7 +57,7 @@ fn build_models_request(
         .timeout(Duration::from_secs(CODEX_OAUTH_FETCH_TIMEOUT_SECS))
 }
 
-fn parse_models(value: Value) -> Vec<FetchedModel> {
+fn model_entries(value: &Value) -> impl Iterator<Item = (&Value, Option<&str>)> {
     let entries = value
         .get("data")
         .and_then(Value::as_array)
@@ -61,18 +65,27 @@ fn parse_models(value: Value) -> Vec<FetchedModel> {
         .or_else(|| value.get("items").and_then(Value::as_array))
         .or_else(|| value.as_array());
 
+    entries
+        .into_iter()
+        .flatten()
+        .map(|entry| (entry, None))
+        .chain(
+            value
+                .get("models")
+                .and_then(Value::as_object)
+                .into_iter()
+                .flat_map(|models| {
+                    models
+                        .iter()
+                        .map(|(key, entry)| (entry, Some(key.as_str())))
+                }),
+        )
+}
+
+fn parse_models(value: Value) -> Vec<FetchedModel> {
     let mut models = Vec::new();
-
-    if let Some(entries) = entries {
-        for entry in entries {
-            push_model_entry(&mut models, entry, None);
-        }
-    }
-
-    if let Some(model_map) = value.get("models").and_then(Value::as_object) {
-        for (key, entry) in model_map {
-            push_model_entry(&mut models, entry, Some(key));
-        }
+    for (entry, fallback_id) in model_entries(&value) {
+        push_model_entry(&mut models, entry, fallback_id);
     }
 
     models.sort_by(|a, b| a.id.cmp(&b.id));

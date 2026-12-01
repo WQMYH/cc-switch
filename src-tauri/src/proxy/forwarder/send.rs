@@ -55,6 +55,14 @@ impl RequestForwarder {
 
         // 获取全局代理 URL（上游是本机地址时直连，不送进代理）
         let (upstream_proxy_url, client) = crate::proxy::http_client::upstream_for_url(url);
+        #[cfg(test)]
+        let fixture = extensions.get::<crate::proxy::dsh::DshForwardTestFixture>();
+        #[cfg(test)]
+        let (upstream_proxy_url, preserve_exact_header_case) = if fixture.is_some() {
+            (None, false)
+        } else {
+            (upstream_proxy_url, preserve_exact_header_case)
+        };
 
         // SOCKS5 代理不支持 CONNECT 隧道，需要用 reqwest
         let is_socks_proxy = upstream_proxy_url
@@ -69,6 +77,8 @@ impl RequestForwarder {
             log::debug!(
                 "[Forwarder] Using pooled reqwest client (preserve_exact_header_case={preserve_exact_header_case}, socks_proxy={is_socks_proxy})"
             );
+            #[cfg(test)]
+            let client = fixture.map_or(client, |fixture| fixture.client.clone());
             let mut request = client.request(method.clone(), url);
             if request_is_streaming {
                 // reqwest 的 timeout 是整请求超时；流式请求交给 response_processor

@@ -6,6 +6,36 @@ use serial_test::serial;
 mod reasoning_overrides;
 
 #[test]
+fn codex_session_dir_prefers_the_explicit_override_then_codex_home() {
+    let configured = PathBuf::from("configured-codex");
+    let migrated = PathBuf::from("migrated codex");
+
+    assert_eq!(
+        resolve_codex_session_dir(Some(configured.clone()), Some(migrated.clone()), || {
+            panic!("the configured session root takes precedence")
+        }),
+        configured
+    );
+    assert_eq!(
+        resolve_codex_session_dir(None, Some(migrated.clone()), || {
+            panic!("a nonempty CODEX_HOME takes precedence over the default")
+        }),
+        migrated
+    );
+}
+
+#[test]
+fn codex_session_dir_uses_the_default_for_an_unset_or_blank_codex_home() {
+    let default = PathBuf::from("synthetic-home").join(".codex");
+    for value in [None, Some(PathBuf::new()), Some(PathBuf::from(" \t"))] {
+        assert_eq!(
+            resolve_codex_session_dir(None, value, || default.clone()),
+            default
+        );
+    }
+}
+
+#[test]
 fn official_proxy_route_is_recognized_by_its_address() {
     let proxy = |url: &str| url == "http://127.0.0.1:15721/v1";
     for (config, expected) in [

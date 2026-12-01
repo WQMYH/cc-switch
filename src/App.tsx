@@ -1419,7 +1419,7 @@ function App() {
   };
 
   const handleHideActiveApp = async () => {
-    const visibleCount = Object.values(visibleApps).filter(Boolean).length;
+    const visibleCount = APP_IDS.filter((app) => visibleApps[app]).length;
     if (visibleCount <= 1) return;
     try {
       const current = await settingsApi.get();
@@ -1485,7 +1485,7 @@ function App() {
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
-          disabled={Object.values(visibleApps).filter(Boolean).length <= 1}
+          disabled={APP_IDS.filter((app) => visibleApps[app]).length <= 1}
           onSelect={() => void handleHideActiveApp()}
         >
           {t("appPage.hideFromSidebar")}

@@ -14,6 +14,9 @@ mod codex_login;
 pub(crate) mod codex_official_models;
 pub(crate) mod codex_terminal;
 pub(crate) mod copilot_direct;
+pub(crate) mod dsh_oauth;
+#[cfg(test)]
+mod dsh_oauth_workflow_tests;
 mod editor_toml;
 mod endpoints;
 mod gemini_auth;
@@ -67,6 +70,34 @@ pub(crate) use live::{
 
 use live::remove_provider_from_live;
 use usage::validate_usage_script;
+
+/// Identify observations saved by the retired DSH direct-mode implementation.
+pub(crate) fn is_legacy_dsh_observation(provider: &Provider) -> bool {
+    use sha2::{Digest, Sha256};
+
+    let settings = &provider.settings_config;
+    let Some(profile) = settings["profile"]
+        .as_str()
+        .filter(|profile| matches!(*profile, "desktop" | "web"))
+    else {
+        return false;
+    };
+    settings["nativeRef"] == true
+        && (provider.id == format!("native-current:{profile}")
+            || (settings["nativeProvider"] == true
+                && settings["provider"].as_str().is_some_and(|id| {
+                    provider.id
+                        == format!(
+                            "native-provider:{profile}:{:x}",
+                            Sha256::digest(id.as_bytes())
+                        )
+                })))
+}
+
+/// Keep retired observations and reserved local route credentials out of UI snapshots.
+pub(crate) fn is_visible_dsh_provider(provider: &Provider) -> bool {
+    !is_legacy_dsh_observation(provider) && !dsh_oauth::has_local_bearer(&provider.settings_config)
+}
 
 /// Codex official providers are safe to select during takeover: Codex keeps
 /// ownership of the active ChatGPT login and the proxy only forwards the
@@ -5914,8 +5945,8 @@ impl ProviderService {
     ) -> Result<IndexMap<String, Provider>, AppError> {
         let _native_guard = lock_native_provider_operations(state, &app_type);
         if app_type == AppType::Dsh {
-            // A profile can appear while CC Switch is running. Keep the provider list usable
-            // when a native lock or an invalid profile prevents the initial sync; retry later.
+            // A new profile can appear during this process. Retry initialization on
+            // the next listing if a native lock or malformed profile prevents it.
             if let Err(error) = initialize_dsh_profiles(state) {
                 log::warn!("Initializing DeepSeek Harness profiles failed: {error}");
             }
@@ -5947,12 +5978,18 @@ impl ProviderService {
                     return Ok(state.db.get_provider_rows(&app_type)?.readable);
                 }
             };
+            if app_type == AppType::Dsh {
+                saved.retain(|_, provider| is_visible_dsh_provider(provider));
+            }
             let nicknames = if app_type == AppType::Kimi {
                 crate::services::kimi_oauth::account_nicknames()
             } else {
                 Default::default()
             };
             for (id, config) in &native {
+                if app_type == AppType::Dsh && dsh_oauth::has_local_bearer(config) {
+                    continue;
+                }
                 if !saved.contains_key(id) {
                     let name = config.get("name").and_then(Value::as_str).unwrap_or(id);
                     saved.insert(
@@ -5963,12 +6000,28 @@ impl ProviderService {
             }
             for (id, provider) in &mut saved {
                 if let Some(config) = native.get(id) {
-                    if let Some(name) = config.get("name").and_then(Value::as_str) {
-                        provider.name = name.into();
+                    // The native OAuth projection contains a per-listener secret.
+                    // Keep the account-bound draft in CC's database and out of
+                    // frontend responses; ordinary native providers still refresh.
+                    if app_type != AppType::Dsh
+                        || (!dsh_oauth::is_managed(provider)
+                            && !dsh_oauth::has_local_bearer(config))
+                    {
+                        if let Some(name) = config.get("name").and_then(Value::as_str) {
+                            provider.name = name.into();
+                        }
+                        provider.settings_config = config.clone();
                     }
-                    provider.settings_config = config.clone();
                 }
-                Self::set_provider_live_config_managed(provider, native.contains_key(id));
+                let in_live = native.get(id).is_some_and(|config| {
+                    app_type != AppType::Dsh
+                        || if dsh_oauth::is_managed(provider) {
+                            dsh_oauth::is_own_projection(id, config)
+                        } else {
+                            !dsh_oauth::has_local_bearer(config)
+                        }
+                });
+                Self::set_provider_live_config_managed(provider, in_live);
                 if app_type == AppType::Kimi {
                     crate::kimi_config::normalize_provider_identity(
                         provider,
@@ -6166,6 +6219,46 @@ impl ProviderService {
         Ok(true)
     }
 
+    /// Publish an explicitly activated OAuth card through the official DSH
+    /// transaction while keeping its database row free of the local Bearer.
+    pub(crate) fn publish_dsh_oauth(
+        state: &AppState,
+        expected: &Provider,
+        projected: Value,
+    ) -> Result<(), AppError> {
+        let _native_guard = lock_native_provider_operations(state, &AppType::Dsh);
+        let mut current = state
+            .db
+            .get_provider_by_id(&expected.id, &AppType::Dsh)?
+            .ok_or_else(|| AppError::InvalidInput("DSH_OAUTH_PROVIDER_NOT_FOUND".into()))?;
+        dsh_oauth::validate_draft(&current)?;
+        if current.name != expected.name
+            || current.settings_config != expected.settings_config
+            || dsh_oauth::account_id(&current)? != dsh_oauth::account_id(expected)?
+        {
+            return Err(AppError::Conflict("DSH_OAUTH_CONFIG_CHANGED".into()));
+        }
+        crate::dsh_config::validate_provider(&current.id, &projected)?;
+        if !dsh_oauth::is_own_projection(&current.id, &projected) {
+            return Err(AppError::InvalidInput("DSH_OAUTH_DRAFT_INVALID".into()));
+        }
+        let may_replace = Self::provider_live_config_managed(&current) == Some(true);
+        Self::set_provider_live_config_managed(&mut current, true);
+        crate::dsh_config::save_owned_provider_and_commit(
+            &current.id,
+            Some(projected),
+            |config| may_replace && dsh_oauth::is_own_projection(&current.id, config),
+            || state.db.save_provider(&AppType::Dsh, &current),
+        )
+    }
+
+    fn dsh_oauth_owns_live(provider: &Provider) -> Result<bool, AppError> {
+        let native = crate::dsh_config::get_providers()?;
+        Ok(native
+            .get(&provider.id)
+            .is_some_and(|config| dsh_oauth::is_own_projection(&provider.id, config)))
+    }
+
     /// 新增供应商之前的规范化和校验，`add` 和 `add_without_switching` 共用。
     fn prepare_new_provider(app_type: &AppType, provider: &mut Provider) -> Result<(), AppError> {
         // Normalize Claude model keys
@@ -6227,7 +6320,10 @@ impl ProviderService {
         Self::prepare_new_provider(&app_type, &mut provider)?;
         // Copilot 官方卡只存行、不写文件：前端新增默认带 addToLive=true，不当错误。
         let add_to_live = add_to_live
-            && !(app_type == AppType::Copilot && copilot_direct::is_official(&provider));
+            && !(app_type == AppType::Copilot && copilot_direct::is_official(&provider))
+            // An account-bound DSH card is a draft until the user explicitly
+            // starts its per-card local route; never write the draft as native.
+            && !(app_type == AppType::Dsh && dsh_oauth::is_managed(&provider));
         if app_type.spec().additive {
             Self::set_provider_live_config_managed(&mut provider, add_to_live);
         }
@@ -6858,6 +6954,15 @@ impl ProviderService {
         // 字段会盖掉刚写的代理契约）。Codex 还要在锁里读旧行，看它是不是托管账号的行。
         let _switch_guard = lock_settled_holding_native(state, &app_type)?;
         let existing_provider = state.db.get_provider_by_id(&original_id, &app_type)?;
+        if app_type == AppType::Dsh
+            && existing_provider.as_ref().is_some_and(|existing| {
+                dsh_oauth::is_managed(existing) != dsh_oauth::is_managed(&provider)
+            })
+        {
+            return Err(AppError::InvalidInput(
+                "Create a separate DSH provider to change between API key and ChatGPT account authentication".into(),
+            ));
+        }
         // Normalize Claude model keys
         Self::normalize_provider_if_claude(&app_type, &mut provider);
         Self::validate_provider_settings(&app_type, &provider)?;
@@ -6938,6 +7043,16 @@ impl ProviderService {
                 crate::settings::set_current_provider(&app_type, Some(provider.id.as_str()))?;
             }
 
+            return Ok(true);
+        }
+
+        if app_type == AppType::Dsh && dsh_oauth::is_managed(&provider) {
+            // Editing changes the clean draft only. An active listener checks the
+            // current draft before each request, so re-activation is required to
+            // publish any changed account or models to DSH.
+            let in_live = Self::dsh_oauth_owns_live(&provider)?;
+            Self::set_provider_live_config_managed(&mut provider, in_live);
+            state.db.save_provider(&AppType::Dsh, &provider)?;
             return Ok(true);
         }
 
@@ -7164,7 +7279,17 @@ impl ProviderService {
         if app_type == AppType::Pi {
             return pi::delete(state, id);
         }
-        if matches!(app_type, AppType::Dsh) {
+        if app_type == AppType::Dsh {
+            if let Some(provider) = state.db.get_provider_by_id(id, &AppType::Dsh)? {
+                if dsh_oauth::is_managed(&provider) {
+                    return crate::dsh_config::save_owned_provider_and_commit(
+                        id,
+                        None,
+                        |config| dsh_oauth::is_own_projection(id, config),
+                        || state.db.delete_provider(&AppType::Dsh, id),
+                    );
+                }
+            }
             return crate::dsh_config::save_and_commit(id, None, false, || {
                 state.db.delete_provider(&app_type, id)
             });
@@ -7358,6 +7483,17 @@ impl ProviderService {
             return Err(Self::codebuddy_official_not_a_model());
         }
         if app_type == AppType::Dsh {
+            if let Some(mut provider) = state.db.get_provider_by_id(id, &AppType::Dsh)? {
+                if dsh_oauth::is_managed(&provider) {
+                    Self::set_provider_live_config_managed(&mut provider, false);
+                    return crate::dsh_config::save_owned_provider_and_commit(
+                        id,
+                        None,
+                        |config| dsh_oauth::is_own_projection(id, config),
+                        || state.db.save_provider(&AppType::Dsh, &provider),
+                    );
+                }
+            }
             return crate::dsh_config::save_and_commit(id, None, false, || {
                 if let Some(mut provider) = state.db.get_provider_by_id(id, &app_type)? {
                     Self::set_provider_live_config_managed(&mut provider, false);
@@ -7558,6 +7694,11 @@ impl ProviderService {
         }
 
         if app_type == AppType::Dsh {
+            if dsh_oauth::is_managed(_provider) {
+                return Err(AppError::InvalidInput(
+                    "Enable this ChatGPT account card to connect it to DSH".into(),
+                ));
+            }
             let mut provider = _provider.clone();
             Self::set_provider_live_config_managed(&mut provider, true);
             crate::dsh_config::save_and_commit(
@@ -8665,7 +8806,10 @@ impl ProviderService {
         )
     }
 
-    fn validate_provider_settings(app_type: &AppType, provider: &Provider) -> Result<(), AppError> {
+    pub(crate) fn validate_provider_settings(
+        app_type: &AppType,
+        provider: &Provider,
+    ) -> Result<(), AppError> {
         if let Some(raw) = provider
             .meta
             .as_ref()
@@ -8675,6 +8819,13 @@ impl ProviderService {
         }
         icon::validate_icon(provider.icon.as_deref())?;
         match app_type {
+            AppType::Dsh => {
+                if dsh_oauth::is_managed(provider) {
+                    dsh_oauth::validate_draft(provider)?;
+                } else {
+                    crate::dsh_config::validate_provider(&provider.id, &provider.settings_config)?;
+                }
+            }
             AppType::Claude => {
                 if !provider.settings_config.is_object() {
                     return Err(AppError::localized(
@@ -8807,9 +8958,6 @@ impl ProviderService {
                         "Hermes configuration must be a JSON object",
                     ));
                 }
-            }
-            AppType::Dsh => {
-                crate::dsh_config::validate_provider(&provider.id, &provider.settings_config)?;
             }
             AppType::Kimi => {
                 crate::kimi_config::validate_provider(&provider.id, &provider.settings_config)?
@@ -8972,9 +9120,6 @@ impl ProviderService {
         // 获取统一供应商（用于删除生成的子供应商）
         let provider = state.db.get_universal_provider(id)?;
 
-        // 删除统一供应商
-        state.db.delete_universal_provider(id)?;
-
         // 删除生成的子供应商
         if let Some(p) = provider {
             if p.apps.claude {
@@ -8990,6 +9135,8 @@ impl ProviderService {
                 let _ = state.db.delete_provider(&AppType::Gemini, &gemini_id);
             }
         }
+
+        state.db.delete_universal_provider(id)?;
 
         Ok(true)
     }

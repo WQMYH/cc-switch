@@ -136,6 +136,44 @@ beforeEach(() => {
 });
 
 describe("useProviderActions", () => {
+  it("uses the shared additive provider flow for dsh", async () => {
+    switchProviderMutateAsync.mockResolvedValueOnce({ warnings: [] });
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useProviderActions("dsh"), { wrapper });
+    await act(async () => {
+      await result.current.switchProvider(
+        createProvider({ category: "custom" }),
+      );
+    });
+    expect(switchProviderMutateAsync).toHaveBeenCalledTimes(1);
+    expect(switchProviderMutateAsync).toHaveBeenCalledWith("provider-1");
+    expect(toastSuccessMock).toHaveBeenCalledWith("已添加到配置", {
+      closeButton: true,
+    });
+    expect(toastWarningMock).not.toHaveBeenCalled();
+    expect(settingsApiGetMock).not.toHaveBeenCalled();
+    expect(settingsApiApplyMock).not.toHaveBeenCalled();
+  });
+  it("should trigger mutation when calling addProvider", async () => {
+    addProviderMutateAsync.mockResolvedValueOnce(undefined);
+    const { wrapper } = createWrapper();
+    const providerInput = {
+      name: "New Provider",
+      settingsConfig: { token: "abc" },
+    } as Omit<Provider, "id">;
+
+    const { result } = renderHook(() => useProviderActions("claude"), {
+      wrapper,
+    });
+
+    await act(async () => {
+      await result.current.addProvider(providerInput);
+    });
+
+    expect(addProviderMutateAsync).toHaveBeenCalledTimes(1);
+    expect(addProviderMutateAsync).toHaveBeenCalledWith(providerInput);
+  });
+
   it("should update tray menu when calling updateProvider", async () => {
     updateProviderMutateAsync.mockResolvedValueOnce(undefined);
     providersApiUpdateTrayMenuMock.mockResolvedValueOnce(true);

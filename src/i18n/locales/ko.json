@@ -310,7 +310,8 @@
     "editCurrentNoticeFileEnd": "에 즉시 저장되며, 다음 요청부터 적용됩니다.",
     "editCurrentNotice": "사용 중인 공급자입니다. 저장하면 즉시 적용되며, 다음 요청부터 새 설정을 사용합니다.",
     "liveConfigReadFailed": "{{app}} 설정 파일을 읽을 수 없습니다",
-    "liveConfigReadFailedHint": "설정 파일의 문제를 해결하기 전까지는 공급자를 추가하거나 제거할 수 없습니다."
+    "liveConfigReadFailedHint": "설정 파일의 문제를 해결하기 전까지는 공급자를 추가하거나 제거할 수 없습니다.",
+    "nativeAccountManaged": "로컬 연결 설정을 감지했습니다. 로그인 상태, 계정 전환 및 편집은 {{app}}에서 관리합니다."
   },
   "claudeCode": {
     "needsRouting": "라우팅 필요"
@@ -620,7 +621,7 @@
     "backupId": "백업 ID",
     "backupManager": {
       "title": "데이터베이스 백업",
-      "description": "이전 상태로 복원하기 위한 자동 데이터베이스 스냅샷",
+      "description": "CC Switch에서 만든 데이터베이스 백업은 최신 1개만 보관합니다. 이름을 변경했거나 식별할 수 없는 파일은 자동 정리 시에도 보관합니다.",
       "empty": "아직 백업이 없습니다.",
       "restore": "복원",
       "restoring": "복원 중...",
@@ -629,8 +630,8 @@
       "restoreSuccess": "복원에 성공했습니다! 안전 백업이 생성되었습니다.",
       "restoreFailed": "복원 실패",
       "safetyBackupId": "안전 백업 ID",
-      "intervalLabel": "자동 백업 간격",
-      "retainLabel": "보존할 백업 수",
+      "intervalLabel": "데이터베이스 자동 백업 간격",
+      "retainLabel": "Hermes 및 OpenClaw 설정 백업 보관 개수",
       "maxTotalLabel": "백업 크기 제한",
       "maxTotalUnlimited": "제한 없음",
       "maxTotalHint": "기본값은 꺼짐입니다. 설정하면 백업 폴더가 이 크기를 넘을 때 가장 오래된 백업부터 삭제됩니다. 가장 최근 백업과 복원에 사용된 백업은 항상 보존되므로, 백업 하나가 더 크면 폴더가 제한을 넘은 상태로 남을 수 있습니다. 다음 백업 또는 일일 유지 관리 실행 시 적용됩니다.",
@@ -1239,6 +1240,69 @@
         "invalidResponse": "서비스가 잘못된 데이터를 반환했습니다",
         "unavailable": "서비스에서 데이터를 제공할 수 없습니다"
       }
+    },
+    "zcodeConfigDir": "ZCode 설정 디렉터리",
+    "zcodeConfigDirDescription": "ZCode 설정 디렉터리를 지정합니다. 기본 위치는 ~/.zcode입니다.",
+    "detectConfigDirectories": "디렉터리 감지",
+    "currentConfigDirectory": "CC Switch가 현재 사용하는 디렉터리",
+    "configDirectorySourceCurrent": "현재 설정",
+    "configDirectorySourceDefault": "기본 위치",
+    "configDirectorySourceProcess": "프로세스 환경 변수 {{name}}",
+    "configDirectorySourceUser": "사용자 환경 변수 {{name}}",
+    "configDirectorySourceSystem": "시스템 환경 변수 {{name}}",
+    "adoptConfigDirectory": "이 디렉터리 사용",
+    "detectedDirectorySaveHint": "디렉터리를 선택한 후 저장하여 변경 사항을 적용하세요.",
+    "configDirectoryMissing": "디렉터리가 없거나 사용 가능 여부를 확인할 수 없습니다",
+    "noConfigDirectoriesDetected": "후보 디렉터리를 찾지 못했습니다",
+    "configDirectoryDetectionFailed": "디렉터리 감지에 실패했습니다. 다시 시도하세요.",
+    "qoderGateway": {
+      "credential": "Credential source",
+      "apiKeySource": "Explicit API key",
+      "unavailableAccount": "Unavailable CC Codex account",
+      "refreshAccounts": "Refresh CC Codex accounts",
+      "planRequirements": "Use the explicitly selected CC Codex account. Responses only, full input history, store=false, stream=true; never fall back to another account.",
+      "loadModels": "Load this account's models",
+      "availableModels": "Available account models",
+      "scope": "Third-party model access through an isolated Qoder gateway. Does not change Qoder login, Codex defaults or native configuration. Match Qoder's API type to the provider below.",
+      "selected": "Selected",
+      "select": "Select provider",
+      "edit": "Edit provider",
+      "remove": "Remove provider",
+      "name": "Provider name",
+      "baseUrl": "Upstream Base URL",
+      "apiKey": "Upstream API key (blank keeps the existing key when editing)",
+      "format": "Provider API",
+      "models": "Model IDs (one per line)",
+      "save": "Save gateway provider",
+      "cancel": "Cancel edit",
+      "start": "Start gateway and show connection",
+      "setup": "In Qoder's custom models, use this Base URL and local gateway key, the selected API type, and a listed Model ID. Upstream credentials stay in CC Switch.",
+      "localUrl": "Local gateway Base URL",
+      "localKey": "Local gateway key"
+    },
+    "qoderAuth": {
+      "scope": "Manage explicit authorization profiles. Selection does not switch the desktop account. Official CLI login/logout remains separate; unlinking here does not revoke credentials.",
+      "selected": "Selected profile",
+      "unverified": "Account not verified",
+      "lastVerified": "Last verified",
+      "verify": "Verify account (no inference)",
+      "openCli": "Open official account CLI",
+      "cliRequested": "Account terminal launch requested. Complete /login, /status or /logout there, then verify this profile. This does not confirm login or switch the desktop account.",
+      "select": "Select profile",
+      "edit": "Edit / rebind",
+      "unlink": "Unlink profile",
+      "deselect": "Clear profile selection",
+      "add": "Add authorization profile",
+      "label": "Profile name",
+      "cliPath": "Qoder CN CLI (automatically detected; override only if needed)",
+      "nodePath": "Node executable (optional; otherwise resolved from PATH)",
+      "source": "Authorization source",
+      "pat": "Official PAT environment reference",
+      "native": "Explicit native CLI login directory",
+      "env": "Environment variable name (not the token)",
+      "configDir": "Native CLI configuration directory (absolute path)",
+      "save": "Save profile reference",
+      "cancel": "Cancel"
     }
   },
   "apps": {
@@ -1485,7 +1549,8 @@
     }
   },
   "appSwitcher": {
-    "more": "더 많은 앱"
+    "more": "더 많은 앱",
+    "zcode": "ZCode"
   },
   "grokBuild": {
     "apiBackend": "API 백엔드",
@@ -2049,7 +2114,9 @@
     "reasoningEffortOff": "전송하지 않음",
     "reasoningEffortPassthrough": "그대로 전송",
     "directModeFormatInUse": "이 카드는 현재 직접 연결로 사용 중입니다. 이 형식으로 저장하면 요청이 실패합니다. 먼저 라우팅 또는 통합 모드로 전환하세요.",
-    "directModeFormatSwitch": "이 형식은 직접 연결 모드에서 사용할 수 없습니다. 이 카드를 사용하려면 라우팅 또는 통합 모드로 전환하세요."
+    "directModeFormatSwitch": "이 형식은 직접 연결 모드에서 사용할 수 없습니다. 이 카드를 사용하려면 라우팅 또는 통합 모드로 전환하세요.",
+    "nativeDefaultModelHint": "새 {{client}} 세션에 사용할 기본 모델입니다. 이 공급자 또는 관리 계정에서 지원하는 모델을 선택하세요.",
+    "nativeManagedAccountRequired": "CC Switch에서 관리하는 기존 Codex 계정을 먼저 선택하세요."
   },
   "copilot": {
     "autoModelName": "GitHub Copilot Auto",
@@ -2527,7 +2594,8 @@
       "grokbuild": "Grok Build",
       "pi": "Pi",
       "mcode": "MiniMax Code",
-      "label": "앱으로 필터링"
+      "label": "앱으로 필터링",
+      "zcode": "ZCode"
     },
     "rawInputLabel": "원본",
     "sessionSync": {
@@ -3023,7 +3091,8 @@
         "opencode": "OpenCode",
         "openclaw": "OpenClaw",
         "hermes": "Hermes",
-        "mcode": "MiniMax Code"
+        "mcode": "MiniMax Code",
+        "zcode": "ZCode"
       }
     },
     "userLevelPath": "사용자 수준 MCP 설정 경로",
@@ -4499,8 +4568,10 @@
       "mcode": "공식 스크립트로 설치하며, 실패하면 npm을 사용합니다",
       "agy": "공식 스크립트로 설치",
       "copilot": "npm으로 설치",
-      "omp": "공식 스크립트로 설치"
-    }
+      "omp": "공식 스크립트로 설치",
+      "zcode": "데스크톱 앱입니다. ZCode에서 직접 업데이트합니다."
+    },
+    "downloadFromSite": "웹사이트에서 다운로드"
   },
   "appPage": {
     "moreActions": "{{name}}에 대한 추가 작업",
@@ -5603,6 +5674,25 @@
       "expiredChip": "로그인 만료",
       "editDisabled": "DeepSeek Harness가 이 계정으로 사용할 수 있는 모델을 자동으로 제공하므로 편집할 필요가 없습니다.",
       "managedHint": "이 계정은 인증 센터에서 관리합니다. 로그아웃하면 이 카드가 사라집니다."
+    },
+    "codexOAuth": {
+      "presetName": "로그인된 ChatGPT 계정",
+      "description": "CC Switch에 로그인된 계정을 선택하세요. 공급자를 저장한 뒤 DSH 경로를 활성화하세요.",
+      "notEnabled": "활성화되지 않음",
+      "routeActive": "DSH 경로 활성화됨",
+      "routeInactive": "DSH 경로가 중지되었습니다. 다시 활성화하세요.",
+      "routeStatusUnavailable": "경로 상태를 확인할 수 없음",
+      "activate": "DSH 경로 활성화",
+      "retryActivation": "DSH 경로 활성화 재시도",
+      "accountRequired": "로그인된 ChatGPT 계정을 선택하세요",
+      "activationFailed": "DSH 경로를 활성화할 수 없습니다",
+      "modelRequired": "모델을 하나 이상 추가하거나 선택하세요.",
+      "modelInvalid": "모델 ID, 추론 설정 및 용량 제한을 확인하세요.",
+      "nonLoopback": "CC Switch 프록시의 수신 주소를 127.0.0.1 또는 ::1 같은 로컬 주소로 설정한 후 다시 시도하세요.",
+      "configConflict": "DSH에 같은 ID의 공급자가 이미 있습니다. 다른 ID를 사용하거나 DSH에서 충돌을 해결하세요.",
+      "proxyUnavailable": "CC Switch 프록시를 사용할 수 없습니다. 프록시 설정을 확인한 후 다시 시도하세요.",
+      "activationHint": "선택한 ChatGPT 계정과 DSH 설정을 확인한 후 다시 시도하세요.",
+      "saveFailed": "공급자를 저장할 수 없습니다. 공급자 ID, 선택한 계정 및 모델을 확인한 후 다시 시도하세요."
     }
   },
   "autoUpdate": {
@@ -5653,7 +5743,16 @@
     "providerNameHint": "ZCode에 표시되는 이름",
     "providerNamePlaceholder": "내 공급자",
     "toggleModelDetails": "모델 세부 정보 펼치기/접기",
-    "activationHint": "ZCode는 모든 공급자를 동시에 등록해 둡니다. 저장하면 이 공급자가 ZCode 목록에 추가되며, 실제로 쓰려면 ZCode의 공급자 선택에서 이 공급자로 전환해야 합니다."
+    "activationHint": "ZCode는 모든 공급자를 동시에 등록해 둡니다. 저장하면 이 공급자가 ZCode 목록에 추가되며, 실제로 쓰려면 ZCode의 공급자 선택에서 이 공급자로 전환해야 합니다.",
+    "addExtraOption": "추가",
+    "extraOptionKey": "키",
+    "extraOptionKeyPlaceholder": "timeout",
+    "extraOptionValue": "값",
+    "extraOptionValuePlaceholder": "600000",
+    "extraOptions": "추가 옵션",
+    "extraOptionsHint": "공급자의 추가 옵션을 설정합니다. 값은 숫자나 불리언 등 적절한 유형으로 자동 변환됩니다.",
+    "modelName": "표시 이름",
+    "noExtraOptions": "설정된 추가 옵션이 없습니다"
   },
   "agy": {
     "official": {

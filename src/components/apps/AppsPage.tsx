@@ -47,7 +47,7 @@ import { settingsApi, type AppId } from "@/lib/api";
 import { providersApi } from "@/lib/api/providers";
 import type { ToolInstallationOverview } from "@/lib/api/settings";
 import type { VisibleApps } from "@/types";
-import { DEFAULT_VISIBLE_APPS, orderAppIds } from "@/config/appConfig";
+import { APP_IDS, DEFAULT_VISIBLE_APPS, orderAppIds } from "@/config/appConfig";
 import { useSettings } from "@/hooks/useSettings";
 import { isUpdateAvailable } from "@/lib/version";
 import { cn } from "@/lib/utils";
@@ -87,6 +87,7 @@ import { ToolErrorMessage } from "@/components/settings/ToolErrorMessage";
 import { ToolUninstallConfirmDialog } from "./ToolUninstallConfirmDialog";
 import { ManualUninstallDialog } from "./ManualUninstallDialog";
 import {
+  DESKTOP_ONLY_TOOLS,
   ENV_BADGE_CONFIG,
   isDesktopManagedTool,
   ONE_CLICK_INSTALL_COMMANDS,
@@ -343,7 +344,7 @@ export function AppsPage() {
     ...DEFAULT_VISIBLE_APPS,
     ...settings?.visibleApps,
   };
-  const visibleCount = Object.values(visibleApps).filter(Boolean).length;
+  const visibleCount = APP_IDS.filter((app) => visibleApps[app]).length;
 
   const setVisible = (app: AppId, visible: boolean) => {
     if (!settings) return;
@@ -912,15 +913,19 @@ function ToolRow({
   const isBusy = tools.busyTools.has(tool);
   const busyAction = tools.busyTools.get(tool);
   const canUninstall = isToolPresent(info, report);
-  const action: Exclude<ToolLifecycleAction, "uninstall"> | null =
-    (busyAction !== "uninstall" ? busyAction : undefined) ??
-    (isVersionLoading || broken
-      ? null
-      : !info?.version
-        ? "install"
-        : isOutdated && !nodeGap && !desktopManaged
-          ? "update"
-          : null);
+  // 桌面分发的工具应用内自更新、由安装器管理卸载：
+  // 不提供安装/升级动作，也不提供 npm 卸载
+  const isDesktopOnly = DESKTOP_ONLY_TOOLS.has(tool);
+  const action: Exclude<ToolLifecycleAction, "uninstall"> | null = isDesktopOnly
+    ? null
+    : ((busyAction !== "uninstall" ? busyAction : undefined) ??
+      (isVersionLoading || broken
+        ? null
+        : !info?.version
+          ? "install"
+          : isOutdated && !nodeGap && !desktopManaged
+            ? "update"
+            : null));
   const sourceLabel = defaultInstall
     ? SOURCE_LABEL[defaultInstall.source]
     : undefined;
@@ -1019,9 +1024,22 @@ function ToolRow({
       )}
     </>
   ) : !info?.version && !isVersionLoading ? (
-    <span className="truncate" title={installHint}>
-      {installHint}
-    </span>
+    isDesktopOnly ? (
+      <a
+        href="https://dev.zcode.app"
+        target="_blank"
+        rel="noreferrer"
+        className="underline decoration-dotted underline-offset-2 hover:text-fg-1"
+      >
+        {t("appsPage.downloadFromSite", {
+          defaultValue: "Download from website",
+        })}
+      </a>
+    ) : (
+      <span className="truncate" title={installHint}>
+        {installHint}
+      </span>
+    )
   ) : null;
 
   const wslControls =
@@ -1138,6 +1156,7 @@ function ToolRow({
       action={actionButton}
       visibility={visibility}
       menu={
+        !isDesktopOnly &&
         (canUninstall || busyAction === "uninstall") && (
           <DropdownMenu>
             <HoverTip content={t("common.more")}>

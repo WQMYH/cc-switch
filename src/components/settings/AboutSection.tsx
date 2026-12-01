@@ -5,7 +5,6 @@ import {
   ExternalLink,
   Github,
   Globe,
-  Info,
   Loader2,
   RefreshCw,
   Sparkles,
@@ -18,7 +17,6 @@ import { toast } from "@/lib/toast";
 import { getVersion } from "@tauri-apps/api/app";
 import { providersApi, settingsApi } from "@/lib/api";
 import { useUpdate } from "@/contexts/UpdateContext";
-import { Badge } from "@/components/ui/badge";
 import { WhatsNewDialog } from "@/components/WhatsNewDialog";
 import { WHATS_NEW_ENTRIES, entriesUpTo } from "@/lib/whatsNew";
 import ccswitchLogo from "@/assets/icons/logo.svg";
@@ -84,6 +82,9 @@ export function AboutSection({
     refreshAutoUpdate,
     startAutoDownload,
   } = useUpdate();
+  // An externally managed EXE also lacks a matching MSI registration: its
+  // updates must be applied through the existing management workflow.
+  const manualUpdate = isPortable || !autoUpdateSupported;
 
   const handleAutoUpdateChange = useCallback(
     async (enabled: boolean) => {
@@ -94,9 +95,9 @@ export function AboutSection({
       await refreshAutoUpdate();
       // 托盘里的「重启并更新」跟着开关出现 / 消失
       providersApi.updateTrayMenu().catch(console.error);
-      if (enabled) void startAutoDownload();
+      if (enabled && autoUpdateSupported) void startAutoDownload();
     },
-    [onAutoSave, refreshAutoUpdate, startAutoDownload],
+    [onAutoSave, refreshAutoUpdate, startAutoDownload, autoUpdateSupported],
   );
 
   useEffect(() => {
@@ -137,13 +138,13 @@ export function AboutSection({
 
       if (!displayVersion) {
         await settingsApi.openExternal(
-          "https://github.com/farion1231/cc-switch/releases",
+          "https://github.com/WQMYH/cc-switch/releases",
         );
         return;
       }
 
       await settingsApi.openExternal(
-        `https://github.com/farion1231/cc-switch/releases/tag/${displayVersion}`,
+        `https://github.com/WQMYH/cc-switch/releases/tag/${displayVersion}`,
       );
     } catch (error) {
       console.error("[AboutSection] Failed to open release notes", error);
@@ -166,7 +167,7 @@ export function AboutSection({
 
   const handleCheckUpdate = useCallback(async () => {
     if (hasUpdate) {
-      if (isPortable) {
+      if (manualUpdate) {
         try {
           await settingsApi.openPortableUpdateDownload(
             updateInfo?.availableVersion ?? "",
@@ -219,7 +220,7 @@ export function AboutSection({
   }, [
     checkUpdate,
     hasUpdate,
-    isPortable,
+    manualUpdate,
     resetDismiss,
     t,
     updateInfo?.availableVersion,
@@ -244,15 +245,6 @@ export function AboutSection({
             ) : (
               <span className="tabular-nums">{`${t("common.version")} v${displayVersion}`}</span>
             )}
-            {isPortable && (
-              <Badge
-                variant="secondary"
-                className="gap-1 px-1.5 py-0 text-badge"
-              >
-                <Info className="h-3 w-3" />
-                {t("settings.portableMode")}
-              </Badge>
-            )}
           </div>
         </div>
         <Button
@@ -269,10 +261,16 @@ export function AboutSection({
             </>
           ) : hasUpdate ? (
             <>
-              <Download className="h-3.5 w-3.5" />
-              {t("settings.updateTo", {
-                version: updateInfo?.availableVersion ?? "",
-              })}
+              {manualUpdate ? (
+                <ExternalLink className="h-3.5 w-3.5" />
+              ) : (
+                <Download className="h-3.5 w-3.5" />
+              )}
+              {manualUpdate
+                ? t("dbUpgrade.openReleases")
+                : t("settings.updateTo", {
+                    version: updateInfo?.availableVersion ?? "",
+                  })}
             </>
           ) : isChecking ? (
             <>
@@ -297,9 +295,6 @@ export function AboutSection({
           </p>
           {updateInfo.notes && (
             <p className="line-clamp-3 text-fg-2">{updateInfo.notes}</p>
-          )}
-          {isPortable && (
-            <p className="text-fg-2">{t("settings.portableUpdateHint")}</p>
           )}
           {/* 开关开着时说明后台下载到哪一步了，不然看上去和没开一样 */}
           {autoUpdateEnabled && autoUpdateSupported && !isPortable && (
@@ -387,8 +382,7 @@ export function AboutSection({
         )}
       </div>
 
-      {/* 下载与更新都走 ccswitch.io，用户不再经过仓库页，邀 Star 单独占一行；按钮即 GitHub 入口。
-          关掉后链接行补回 GitHub 按钮 */}
+      {/* 保留上游项目归属链接；关闭提示后链接行补回 GitHub 按钮。 */}
       {!starPromptDismissed && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3 bg-action-soft py-3.5 ps-5 pe-3">
           <div className="flex min-w-0 flex-1 items-center gap-3">

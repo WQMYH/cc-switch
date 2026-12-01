@@ -199,6 +199,7 @@ requires_openai_auth = true`;
           websiteUrl: websiteUrl.trim() || undefined,
           notes: notes.trim() || undefined,
           apps: {
+            ...editingProvider.apps,
             claude: claudeEnabled,
             codex: codexEnabled,
             gemini: geminiEnabled,
@@ -258,6 +259,7 @@ requires_openai_auth = true`;
           websiteUrl: websiteUrl.trim() || undefined,
           notes: notes.trim() || undefined,
           apps: {
+            ...editingProvider.apps,
             claude: claudeEnabled,
             codex: codexEnabled,
             gemini: geminiEnabled,

@@ -5,6 +5,7 @@ import type {
   SettingsFormState,
 } from "@/hooks/useSettings";
 import type { Settings } from "@/types";
+import type { AppId } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { DirectoryInput } from "@/components/settings/DirectorySettings";
 import {
@@ -14,6 +15,7 @@ import {
   sanitizeDir,
 } from "@/config/directoryApps";
 import { CodexAuthSettings } from "@/components/settings/CodexAuthSettings";
+import { ConfigDirectoryDetection } from "@/components/settings/ConfigDirectoryDetection";
 import { CopilotVscodeSettings } from "@/components/settings/CopilotVscodeSettings";
 import { APP_DISPLAY_NAME, AppGlyph } from "@/components/shell/AppGlyph";
 import {
@@ -22,6 +24,14 @@ import {
   SettingsRow,
   SettingsSwitchRow,
 } from "@/components/settings/SettingsLayout";
+
+const READ_ONLY_DIRECTORY_APPS = [
+  "claude-desktop",
+  "mcode",
+  "agy",
+  "kimi",
+  "copilot",
+] as const;
 
 interface AppConfigSectionProps {
   settings: SettingsFormState;
@@ -65,15 +75,24 @@ export function AppConfigSection({
         body: t("settings.configDirectoryDescription"),
       }}
     >
-      <DirectoryInput
-        label=""
-        value={settings[DIRECTORY_APP[app].field]}
-        resolvedValue={resolvedDirs[app]}
-        placeholder={t(DIRECTORY_APP[app].placeholderKey)}
-        onChange={(value) => onDirectoryChange(app, value)}
-        onBrowse={() => onBrowseDirectory(app)}
-        onReset={() => onResetDirectory(app)}
-      />
+      <div className="min-w-0 space-y-2">
+        <DirectoryInput
+          label=""
+          value={settings[DIRECTORY_APP[app].field]}
+          resolvedValue={resolvedDirs[app]}
+          placeholder={t(DIRECTORY_APP[app].placeholderKey)}
+          onChange={(value) => onDirectoryChange(app, value)}
+          onBrowse={() => onBrowseDirectory(app)}
+          onReset={() => onResetDirectory(app)}
+        />
+        <ConfigDirectoryDetection
+          app={app}
+          savedDirectory={sanitizeDir(
+            savedSettings?.[DIRECTORY_APP[app].field],
+          )}
+          onAdopt={(path) => onDirectoryChange(app, path)}
+        />
+      </div>
     </SettingsRow>
   );
 
@@ -90,7 +109,7 @@ export function AppConfigSection({
       </Button>
     ) : null;
 
-  const blockTitle = (app: DirectoryAppId) => (
+  const blockTitle = (app: AppId) => (
     <span className="flex items-center gap-2">
       <AppGlyph app={app} size={16} badgeClassName="bg-app" />
       {APP_DISPLAY_NAME[app]}
@@ -144,6 +163,20 @@ export function AppConfigSection({
               />
             )}
             {directoryRow(app)}
+          </SettingsCard>
+        </SettingsBlock>
+      ))}
+      {READ_ONLY_DIRECTORY_APPS.map((app) => (
+        <SettingsBlock
+          key={app}
+          id={`app-config-${app}`}
+          className="rounded-panel"
+          title={blockTitle(app)}
+        >
+          <SettingsCard>
+            <SettingsRow label={t("settings.appConfig.configDir")}>
+              <ConfigDirectoryDetection app={app} />
+            </SettingsRow>
           </SettingsCard>
         </SettingsBlock>
       ))}

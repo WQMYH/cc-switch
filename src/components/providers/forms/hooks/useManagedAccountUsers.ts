@@ -1,6 +1,7 @@
 import { useCallback } from "react";
+import { useQuery } from "@tanstack/react-query";
 import type { ManagedAuthProvider } from "@/lib/api/auth";
-import { useProvidersQuery } from "@/lib/query";
+import { providersQueryOptions, useProvidersQuery } from "@/lib/query";
 import {
   findManagedAccountUsers,
   type ManagedAccountUser,
@@ -19,6 +20,10 @@ export function useManagedAccountUsers(
   const { data: agy } = useProvidersQuery("agy");
   const { data: grokbuild } = useProvidersQuery("grokbuild");
   const { data: copilot } = useProvidersQuery("copilot");
+  const { data: dsh } = useQuery({
+    ...providersQueryOptions("dsh"),
+    enabled: authProvider === "codex_oauth",
+  });
   const { data: workbuddy } = useProvidersQuery("workbuddy");
   const { data: codebuddy } = useProvidersQuery("codebuddy");
 
@@ -31,6 +36,7 @@ export function useManagedAccountUsers(
         agy: agy?.providers,
         grokbuild: grokbuild?.providers,
         copilot: copilot?.providers,
+        dsh: dsh?.providers,
         workbuddy: workbuddy?.providers,
         codebuddy: codebuddy?.providers,
       }),
@@ -43,6 +49,7 @@ export function useManagedAccountUsers(
       agy,
       grokbuild,
       copilot,
+      dsh,
       workbuddy,
       codebuddy,
     ],

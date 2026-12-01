@@ -26,6 +26,7 @@ const provider = (id: string, overrides: Partial<Provider> = {}): Provider => ({
 const official = provider("official", { category: "official" });
 const relay = provider("relay");
 const backup = provider("backup");
+
 /** Claude 下走 OpenAI 格式：需要路由 */
 const converted = provider("converted", { meta: { apiFormat: "openai_chat" } });
 
@@ -561,6 +562,54 @@ describe("buildAdditiveSections", () => {
     remove: vi.fn(),
     disableOmo: vi.fn(),
     setDefault: vi.fn(),
+  });
+
+  it("adds and removes ZCode providers through the official additive flow", () => {
+    const configured = provider("zcode-configured", {
+      settingsConfig: { models: { "glm-5.2": { name: "GLM 5.2" } } },
+    });
+    const available = provider("zcode-available");
+    const actions = additiveActions();
+    const sections = buildAdditiveSections({
+      app: "zcode",
+      t,
+      providers: [configured, available],
+      isInConfig: (p) => p.id === configured.id,
+      actions,
+    });
+
+    expect(item(sections, configured.id).section).toBe("added");
+    expect(item(sections, available.id).section).toBe("available");
+    expect(item(sections, configured.id).buttons.map((b) => b.key)).toEqual([
+      "remove",
+    ]);
+    expect(item(sections, available.id).buttons.map((b) => b.key)).toEqual([
+      "add",
+    ]);
+    button(sections, available.id, "add").onClick();
+    expect(actions.add).toHaveBeenCalledWith(available);
+    button(sections, configured.id, "remove").onClick();
+    expect(actions.remove).toHaveBeenCalledWith(configured);
+  });
+
+  it("keeps added and available ZCode providers editable and deletable", () => {
+    const actions = additiveActions();
+    const sections = buildAdditiveSections({
+      app: "zcode",
+      t,
+      providers: [relay, backup],
+      isInConfig: (p) => p.id === relay.id,
+      actions,
+    });
+
+    for (const p of [relay, backup]) {
+      const card = item(sections, p.id);
+      expect(card.editDisabledReason).toBeUndefined();
+      expect(card.deleteDisabledReason).toBeUndefined();
+      expect(card.status).toBeUndefined();
+    }
+    expect(button(sections, relay.id, "remove").disabledReason).toBeUndefined();
+    expect(button(sections, backup.id, "add").disabledReason).toBeUndefined();
   });
 
   it("lists CodeBuddy official sign-in cards under added / available, one added at a time", () => {

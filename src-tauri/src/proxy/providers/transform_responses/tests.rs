@@ -3037,6 +3037,56 @@ fn test_build_usage_cache_tokens_without_input_output() {
 }
 
 #[test]
+fn native_codex_oauth_responses_normalizes_contract_without_translating_input() {
+    for store in [None, Some(true), Some(false)] {
+        let mut request = json!({"model":"fixture-model", "stream":false,
+            "input":[{"role":"user","content":[{"type":"input_text","text":"synthetic only"}]}],
+            "tools":[{"type":"function","name":"fixture_tool","parameters":{"type":"object"}}],
+            "parallel_tool_calls":false, "reasoning":{"effort":"max"},
+            "include":["fixture.include","reasoning.encrypted_content"],
+            "max_output_tokens":100, "temperature":0.3, "top_p":0.9});
+        if let Some(store) = store {
+            request["store"] = json!(store);
+        }
+        let before = request.clone();
+        normalize_codex_oauth_responses_request(&mut request, true).unwrap();
+        assert_eq!(request["store"], false);
+        assert_eq!(request["stream"], true);
+        assert_eq!(request["instructions"], "");
+        for field in [
+            "input",
+            "tools",
+            "model",
+            "reasoning",
+            "parallel_tool_calls",
+            "include",
+        ] {
+            assert_eq!(
+                request[field], before[field],
+                "native field {field} must survive"
+            );
+        }
+        for field in ["max_output_tokens", "temperature", "top_p"] {
+            assert!(request.get(field).is_none());
+        }
+        let once = request.clone();
+        normalize_codex_oauth_responses_request(&mut request, true).unwrap();
+        assert_eq!(request, once);
+    }
+}
+
+#[test]
+fn native_responses_non_oauth_body_is_unchanged_and_invalid_oauth_body_is_rejected() {
+    let mut api = json!({"store":true,"stream":false,"max_output_tokens":32});
+    let before = api.clone();
+    normalize_codex_oauth_responses_request(&mut api, false).unwrap();
+    assert_eq!(api, before);
+    let mut invalid = json!([]);
+    assert!(normalize_codex_oauth_responses_request(&mut invalid, true).is_err());
+    assert_eq!(invalid, json!([]));
+}
+
+#[test]
 fn demote_mid_conversation_system_messages_keeps_leading_and_tool_outputs_adjacent() {
     let mut result = json!({
         "model": "gemini-4-hydrogen",

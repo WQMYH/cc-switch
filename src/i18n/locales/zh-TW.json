@@ -310,7 +310,8 @@
     "formSubtitleStack": "{{app}}（聚合模式）",
     "editCurrentNoticeFile": "這是正在使用的供應商。儲存後會立即寫進",
     "editCurrentNoticeFileEnd": "，下一次請求生效。",
-    "editCurrentNotice": "這是正在使用的供應商。儲存後立即生效，下一次請求就用新的設定。"
+    "editCurrentNotice": "這是正在使用的供應商。儲存後立即生效，下一次請求就用新的設定。",
+    "nativeAccountManaged": "已識別本機連線設定；登入狀態、帳號切換和編輯由 {{app}} 管理。"
   },
   "claudeCode": {
     "needsRouting": "需要路由"
@@ -620,7 +621,7 @@
     "backupId": "備份 ID",
     "backupManager": {
       "title": "資料庫備份",
-      "description": "自動備份的資料庫快照，可用於還原至之前的狀態",
+      "description": "CC Switch 建立的資料庫備份只保留最新一份。自動清理時會保留已重新命名或無法識別的檔案。",
       "empty": "暫無備份",
       "restore": "還原",
       "restoring": "還原中...",
@@ -629,8 +630,8 @@
       "restoreSuccess": "還原成功！安全備份已建立",
       "restoreFailed": "還原失敗",
       "safetyBackupId": "安全備份 ID",
-      "intervalLabel": "自動備份間隔",
-      "retainLabel": "備份保留數量",
+      "intervalLabel": "資料庫自動備份間隔",
+      "retainLabel": "Hermes 和 OpenClaw 設定備份保留數量",
       "maxTotalLabel": "備份總大小上限",
       "maxTotalUnlimited": "不限制",
       "maxTotalHint": "預設不限制。設定後，備份資料夾超過此大小時，會從最舊的備份開始刪除。最新的一份備份和還原正在使用的備份一律保留，所以單份備份比上限還大時，資料夾仍可能超過上限。在下次備份或每日維護時生效。",
@@ -1239,6 +1240,69 @@
         "invalidResponse": "服務回傳無效資料",
         "unavailable": "服務無法提供資料"
       }
+    },
+    "detectConfigDirectories": "偵測目錄",
+    "currentConfigDirectory": "CC Switch 目前使用的目錄",
+    "configDirectorySourceCurrent": "目前設定",
+    "configDirectorySourceDefault": "預設位置",
+    "configDirectorySourceProcess": "程序環境變數 {{name}}",
+    "configDirectorySourceUser": "使用者環境變數 {{name}}",
+    "configDirectorySourceSystem": "系統環境變數 {{name}}",
+    "adoptConfigDirectory": "採用此目錄",
+    "detectedDirectorySaveHint": "採用目錄後，按儲存以套用變更。",
+    "configDirectoryMissing": "目錄不存在或無法確認可用",
+    "noConfigDirectoriesDetected": "未找到候選目錄",
+    "configDirectoryDetectionFailed": "目錄偵測失敗，可重新偵測。",
+    "zcodeConfigDir": "ZCode 設定目錄",
+    "zcodeConfigDirDescription": "覆寫 ZCode 設定目錄（預設：~/.zcode）",
+    "qoderGateway": {
+      "credential": "Credential source",
+      "apiKeySource": "Explicit API key",
+      "unavailableAccount": "Unavailable CC Codex account",
+      "refreshAccounts": "Refresh CC Codex accounts",
+      "planRequirements": "Use the explicitly selected CC Codex account. Responses only, full input history, store=false, stream=true; never fall back to another account.",
+      "loadModels": "Load this account's models",
+      "availableModels": "Available account models",
+      "scope": "Third-party model access through an isolated Qoder gateway. Does not change Qoder login, Codex defaults or native configuration. Match Qoder's API type to the provider below.",
+      "selected": "Selected",
+      "select": "Select provider",
+      "edit": "Edit provider",
+      "remove": "Remove provider",
+      "name": "Provider name",
+      "baseUrl": "Upstream Base URL",
+      "apiKey": "Upstream API key (blank keeps the existing key when editing)",
+      "format": "Provider API",
+      "models": "Model IDs (one per line)",
+      "save": "Save gateway provider",
+      "cancel": "Cancel edit",
+      "start": "Start gateway and show connection",
+      "setup": "In Qoder's custom models, use this Base URL and local gateway key, the selected API type, and a listed Model ID. Upstream credentials stay in CC Switch.",
+      "localUrl": "Local gateway Base URL",
+      "localKey": "Local gateway key"
+    },
+    "qoderAuth": {
+      "scope": "Manage explicit authorization profiles. Selection does not switch the desktop account. Official CLI login/logout remains separate; unlinking here does not revoke credentials.",
+      "selected": "Selected profile",
+      "unverified": "Account not verified",
+      "lastVerified": "Last verified",
+      "verify": "Verify account (no inference)",
+      "openCli": "Open official account CLI",
+      "cliRequested": "Account terminal launch requested. Complete /login, /status or /logout there, then verify this profile. This does not confirm login or switch the desktop account.",
+      "select": "Select profile",
+      "edit": "Edit / rebind",
+      "unlink": "Unlink profile",
+      "deselect": "Clear profile selection",
+      "add": "Add authorization profile",
+      "label": "Profile name",
+      "cliPath": "Qoder CN CLI (automatically detected; override only if needed)",
+      "nodePath": "Node executable (optional; otherwise resolved from PATH)",
+      "source": "Authorization source",
+      "pat": "Official PAT environment reference",
+      "native": "Explicit native CLI login directory",
+      "env": "Environment variable name (not the token)",
+      "configDir": "Native CLI configuration directory (absolute path)",
+      "save": "Save profile reference",
+      "cancel": "Cancel"
     }
   },
   "apps": {
@@ -1485,7 +1549,8 @@
     }
   },
   "appSwitcher": {
-    "more": "更多應用程式"
+    "more": "更多應用程式",
+    "zcode": "ZCode"
   },
   "grokBuild": {
     "apiBackend": "API Backend",
@@ -2049,7 +2114,9 @@
     "reasoningEffortOff": "不送出",
     "reasoningEffortPassthrough": "原樣送出",
     "directModeFormatInUse": "這張卡正在直連使用：改成這種格式後儲存，請求會失敗。請先切到路由或聚合。",
-    "directModeFormatSwitch": "直連模式下用不了這種格式，切到路由或聚合後才能用這張卡。"
+    "directModeFormatSwitch": "直連模式下用不了這種格式，切到路由或聚合後才能用這張卡。",
+    "nativeDefaultModelHint": "{{client}} 新對話使用的預設模型，請選擇目前供應商或託管帳號支援的模型。",
+    "nativeManagedAccountRequired": "請先選擇 CC 已託管的 Codex 帳號"
   },
   "copilot": {
     "automaticFormat": "由路由依模型自動選擇",
@@ -2532,7 +2599,8 @@
       "grokbuild": "Grok Build",
       "pi": "Pi",
       "mcode": "MiniMax Code",
-      "label": "依應用程式篩選"
+      "label": "依應用程式篩選",
+      "zcode": "ZCode"
     },
     "rawInputLabel": "原始",
     "sessionSync": {
@@ -3023,7 +3091,8 @@
         "opencode": "OpenCode",
         "openclaw": "OpenClaw",
         "hermes": "Hermes",
-        "mcode": "MiniMax Code"
+        "mcode": "MiniMax Code",
+        "zcode": "ZCode"
       }
     },
     "userLevelPath": "使用者級 MCP 設定路徑",
@@ -4499,8 +4568,10 @@
       "mcode": "安裝時執行官方安裝腳本，失敗時改用 npm",
       "agy": "安裝時執行官方安裝腳本",
       "copilot": "透過 npm 安裝",
-      "omp": "安裝時執行官方安裝腳本"
-    }
+      "omp": "安裝時執行官方安裝腳本",
+      "zcode": "桌面版應用，請在 ZCode 內自行更新"
+    },
+    "downloadFromSite": "官網下載"
   },
   "appPage": {
     "moreActions": "{{name}} 的更多操作",
@@ -5603,7 +5674,26 @@
       "editDisabled": "帳號下的模型由 DeepSeek Harness 自動提供，無需編輯。",
       "managedHint": "帳號在授權中心管理：登出後這張卡會自動消失。"
     },
-    "deleteSessionHint": "請在 DeepSeek Harness 中刪除此工作階段，以保持原生歷史記錄一致。"
+    "deleteSessionHint": "請在 DeepSeek Harness 中刪除此工作階段，以保持原生歷史記錄一致。",
+    "codexOAuth": {
+      "presetName": "已登入的 ChatGPT 帳號",
+      "description": "選擇已在 CC Switch 登入的帳號。儲存供應商後，再啟用 DSH 路由。",
+      "notEnabled": "尚未啟用",
+      "routeActive": "DSH 路由已啟用",
+      "routeInactive": "DSH 路由已停止，請重新啟用",
+      "routeStatusUnavailable": "無法確認路由狀態",
+      "activate": "啟用 DSH 路由",
+      "retryActivation": "重試啟用 DSH 路由",
+      "accountRequired": "請選擇已登入的 ChatGPT 帳號",
+      "activationFailed": "無法啟用 DSH 路由",
+      "modelRequired": "請新增或選擇至少一個模型。",
+      "modelInvalid": "請檢查模型 ID、推理設定和容量限制。",
+      "nonLoopback": "請將 CC Switch 代理的監聽位址設為 127.0.0.1 或 ::1 等本機位址，再重試。",
+      "configConflict": "DSH 已有相同 ID 的供應商。請改用其他 ID，或在 DSH 中解決衝突。",
+      "proxyUnavailable": "CC Switch 代理無法使用。請檢查代理設定後重試。",
+      "activationHint": "請檢查所選的 ChatGPT 帳號和 DSH 設定後重試。",
+      "saveFailed": "無法儲存供應商。請檢查供應商 ID、所選帳號和模型後重試。"
+    }
   },
   "autoUpdate": {
     "toggle": "自動下載更新",
@@ -5653,7 +5743,16 @@
     "providerNameHint": "在 ZCode 中顯示的名稱",
     "providerNamePlaceholder": "我的供應商",
     "toggleModelDetails": "切換模型詳情",
-    "activationHint": "ZCode 的供應商是疊加式的：儲存後寫入 ZCode 的供應商清單，但需要在 ZCode 應用的供應商選擇器中手動切換到該供應商才會實際生效。"
+    "activationHint": "ZCode 的供應商是疊加式的：儲存後寫入 ZCode 的供應商清單，但需要在 ZCode 應用的供應商選擇器中手動切換到該供應商才會實際生效。",
+    "addExtraOption": "新增",
+    "extraOptionKey": "鍵",
+    "extraOptionKeyPlaceholder": "timeout",
+    "extraOptionValue": "值",
+    "extraOptionValuePlaceholder": "600000",
+    "extraOptions": "額外選項",
+    "extraOptionsHint": "設定額外的供應商選項。值會自動解析為合適的類型（數字、布林等）。",
+    "modelName": "顯示名稱",
+    "noExtraOptions": "未設定任何額外選項"
   },
   "agy": {
     "official": {

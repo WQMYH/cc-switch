@@ -23,8 +23,8 @@ fn legacy_kimi_native_update_reruns_the_installer() {
     };
     let (path, root) = if cfg!(target_os = "windows") {
         (
-            r"C:\Users\sc\.kimi-code\bin\kimi.exe",
-            r"C:\Users\sc\.kimi-code",
+            r"C:\Users\example\.kimi-code\bin\kimi.exe",
+            r"C:\Users\example\.kimi-code",
         )
     } else {
         ("/home/me/.kimi-code/bin/kimi", "/home/me/.kimi-code")

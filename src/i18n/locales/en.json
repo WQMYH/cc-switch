@@ -310,7 +310,8 @@
     "formSubtitleStack": "{{app}} (Aggregation mode)",
     "editCurrentNoticeFile": "This is the provider in use. Saving writes it to",
     "editCurrentNoticeFileEnd": " right away; the next request uses it.",
-    "editCurrentNotice": "This is the provider in use. Saving takes effect right away; the next request uses the new settings."
+    "editCurrentNotice": "This is the provider in use. Saving takes effect right away; the next request uses the new settings.",
+    "nativeAccountManaged": "Local connection configuration detected; sign-in status, account switching and editing are managed by {{app}}."
   },
   "claudeCode": {
     "needsRouting": "Needs Routing"
@@ -620,7 +621,7 @@
     "backupId": "Backup ID",
     "backupManager": {
       "title": "Database Backups",
-      "description": "Automatic database snapshots for restoring to a previous state",
+      "description": "CC Switch keeps only the latest database backup it creates. Renamed or unrecognized files are kept during automatic cleanup.",
       "empty": "No backups yet",
       "restore": "Restore",
       "restoring": "Restoring...",
@@ -629,8 +630,8 @@
       "restoreSuccess": "Restore successful! Safety backup created",
       "restoreFailed": "Restore failed",
       "safetyBackupId": "Safety Backup ID",
-      "intervalLabel": "Auto-backup Interval",
-      "retainLabel": "Backup Retention",
+      "intervalLabel": "Automatic database backup interval",
+      "retainLabel": "Hermes and OpenClaw configuration backups to keep",
       "maxTotalLabel": "Backup Size Limit",
       "maxTotalUnlimited": "No limit",
       "maxTotalHint": "Off by default. When set, the oldest backups are deleted once the backups folder grows past this size. The newest backup and any backup used by a restore are always kept, so the folder can stay above the limit when a single backup is larger. Applies at the next backup or the daily maintenance run.",
@@ -1239,6 +1240,69 @@
         "invalidResponse": "Service returned invalid data",
         "unavailable": "Service could not provide data"
       }
+    },
+    "detectConfigDirectories": "Detect directories",
+    "currentConfigDirectory": "Directory currently used by CC Switch",
+    "configDirectorySourceCurrent": "Current setting",
+    "configDirectorySourceDefault": "Default location",
+    "configDirectorySourceProcess": "Process environment variable {{name}}",
+    "configDirectorySourceUser": "User environment variable {{name}}",
+    "configDirectorySourceSystem": "System environment variable {{name}}",
+    "adoptConfigDirectory": "Use this directory",
+    "detectedDirectorySaveHint": "Save after choosing a directory to apply the change.",
+    "configDirectoryMissing": "Directory is missing or could not be verified",
+    "noConfigDirectoriesDetected": "No candidate directories found",
+    "configDirectoryDetectionFailed": "Directory detection failed. Try again.",
+    "zcodeConfigDir": "ZCode Config Directory",
+    "zcodeConfigDirDescription": "Override the ZCode config directory (default: ~/.zcode)",
+    "qoderGateway": {
+      "credential": "Credential source",
+      "apiKeySource": "Explicit API key",
+      "unavailableAccount": "Unavailable CC Codex account",
+      "refreshAccounts": "Refresh CC Codex accounts",
+      "planRequirements": "Use the explicitly selected CC Codex account. Responses only, full input history, store=false, stream=true; never fall back to another account.",
+      "loadModels": "Load this account's models",
+      "availableModels": "Available account models",
+      "scope": "Third-party model access through an isolated Qoder gateway. Does not change Qoder login, Codex defaults or native configuration. Match Qoder's API type to the provider below.",
+      "selected": "Selected",
+      "select": "Select provider",
+      "edit": "Edit provider",
+      "remove": "Remove provider",
+      "name": "Provider name",
+      "baseUrl": "Upstream Base URL",
+      "apiKey": "Upstream API key (blank keeps the existing key when editing)",
+      "format": "Provider API",
+      "models": "Model IDs (one per line)",
+      "save": "Save gateway provider",
+      "cancel": "Cancel edit",
+      "start": "Start gateway and show connection",
+      "setup": "In Qoder's custom models, use this Base URL and local gateway key, the selected API type, and a listed Model ID. Upstream credentials stay in CC Switch.",
+      "localUrl": "Local gateway Base URL",
+      "localKey": "Local gateway key"
+    },
+    "qoderAuth": {
+      "scope": "Manage explicit authorization profiles. Selection does not switch the desktop account. Official CLI login/logout remains separate; unlinking here does not revoke credentials.",
+      "selected": "Selected profile",
+      "unverified": "Account not verified",
+      "lastVerified": "Last verified",
+      "verify": "Verify account (no inference)",
+      "openCli": "Open official account CLI",
+      "cliRequested": "Account terminal launch requested. Complete /login, /status or /logout there, then verify this profile. This does not confirm login or switch the desktop account.",
+      "select": "Select profile",
+      "edit": "Edit / rebind",
+      "unlink": "Unlink profile",
+      "deselect": "Clear profile selection",
+      "add": "Add authorization profile",
+      "label": "Profile name",
+      "cliPath": "Qoder CN CLI (automatically detected; override only if needed)",
+      "nodePath": "Node executable (optional; otherwise resolved from PATH)",
+      "source": "Authorization source",
+      "pat": "Official PAT environment reference",
+      "native": "Explicit native CLI login directory",
+      "env": "Environment variable name (not the token)",
+      "configDir": "Native CLI configuration directory (absolute path)",
+      "save": "Save profile reference",
+      "cancel": "Cancel"
     }
   },
   "apps": {
@@ -1485,7 +1549,8 @@
     }
   },
   "appSwitcher": {
-    "more": "More apps"
+    "more": "More apps",
+    "zcode": "ZCode"
   },
   "grokBuild": {
     "apiBackend": "API backend",
@@ -2049,7 +2114,9 @@
     "reasoningEffortOff": "Don't send",
     "reasoningEffortPassthrough": "Send as is",
     "directModeFormatInUse": "This card is in use in direct mode: saving it with this format makes requests fail. Switch to routing or Aggregation first.",
-    "directModeFormatSwitch": "This format doesn't work in direct mode; switch to routing or Aggregation to use this card."
+    "directModeFormatSwitch": "This format doesn't work in direct mode; switch to routing or Aggregation to use this card.",
+    "nativeDefaultModelHint": "Default model for new {{client}} sessions. Select a model supported by this provider or managed account.",
+    "nativeManagedAccountRequired": "Select an existing CC-managed Codex account first"
   },
   "copilot": {
     "automaticFormat": "Selected automatically by routing",
@@ -2532,7 +2599,8 @@
       "grokbuild": "Grok Build",
       "pi": "Pi",
       "mcode": "MiniMax Code",
-      "label": "Filter by app"
+      "label": "Filter by app",
+      "zcode": "ZCode"
     },
     "rawInputLabel": "Raw",
     "sessionSync": {
@@ -3023,7 +3091,8 @@
         "opencode": "OpenCode",
         "openclaw": "OpenClaw",
         "hermes": "Hermes",
-        "mcode": "MiniMax Code"
+        "mcode": "MiniMax Code",
+        "zcode": "ZCode"
       }
     },
     "userLevelPath": "User-level MCP config path",
@@ -4499,8 +4568,10 @@
       "mcode": "Installs with the official script, falls back to npm",
       "agy": "Installs with the official script",
       "copilot": "Installs with npm",
-      "omp": "Installs with the official script"
-    }
+      "omp": "Installs with the official script",
+      "zcode": "Desktop app; it updates itself inside ZCode"
+    },
+    "downloadFromSite": "Download from website"
   },
   "appPage": {
     "moreActions": "More actions for {{name}}",
@@ -5603,7 +5674,26 @@
       "editDisabled": "DeepSeek Harness provides this account's models itself; there is nothing to edit.",
       "managedHint": "This account is managed in the Auth Center; the card disappears after you sign out."
     },
-    "deleteSessionHint": "Delete this session in DeepSeek Harness to keep its history consistent."
+    "deleteSessionHint": "Delete this session in DeepSeek Harness to keep its history consistent.",
+    "codexOAuth": {
+      "presetName": "ChatGPT account",
+      "description": "Choose an account already signed in to CC Switch. Save the provider, then enable its DSH route.",
+      "notEnabled": "Not enabled",
+      "routeActive": "DSH route enabled",
+      "routeInactive": "DSH route stopped. Enable it again.",
+      "routeStatusUnavailable": "Route status unavailable",
+      "activate": "Enable DSH route",
+      "retryActivation": "Retry DSH route",
+      "accountRequired": "Choose a signed-in ChatGPT account",
+      "activationFailed": "Could not enable the DSH route",
+      "modelRequired": "Add or select at least one model.",
+      "modelInvalid": "Check the model IDs, reasoning settings, and capacity limits.",
+      "nonLoopback": "Set the CC Switch proxy to listen on a local address such as 127.0.0.1 or ::1, then try again.",
+      "configConflict": "DSH already has a provider with this ID. Choose a different ID or resolve the conflict in DSH.",
+      "proxyUnavailable": "The CC Switch proxy is unavailable. Check the proxy settings and try again.",
+      "activationHint": "Check the selected ChatGPT account and the DSH configuration, then try again.",
+      "saveFailed": "Could not save the provider. Check the provider ID, selected account, and models, then try again."
+    }
   },
   "autoUpdate": {
     "toggle": "Download updates automatically",
@@ -5653,7 +5743,16 @@
     "providerNameHint": "Display name shown in ZCode",
     "providerNamePlaceholder": "My Provider",
     "toggleModelDetails": "Toggle model details",
-    "activationHint": "ZCode keeps all providers live at once: saving adds this provider to ZCode's list, but you must switch to it inside ZCode's provider picker for it to take effect."
+    "activationHint": "ZCode keeps all providers live at once: saving adds this provider to ZCode's list, but you must switch to it inside ZCode's provider picker for it to take effect.",
+    "addExtraOption": "Add",
+    "extraOptionKey": "Key",
+    "extraOptionKeyPlaceholder": "timeout",
+    "extraOptionValue": "Value",
+    "extraOptionValuePlaceholder": "600000",
+    "extraOptions": "Extra Options",
+    "extraOptionsHint": "Configure extra provider options. Values are auto-parsed to appropriate types (number, boolean, etc.).",
+    "modelName": "Display Name",
+    "noExtraOptions": "No extra options configured"
   },
   "agy": {
     "official": {

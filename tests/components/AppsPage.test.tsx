@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { VisibleApps } from "@/types";
 import type { DndContextProps, DragEndEvent } from "@dnd-kit/core";
 import { APP_IDS } from "@/config/appSpecs";
 import {
@@ -45,10 +46,7 @@ const mocks = vi.hoisted(() => ({
   success: vi.fn(),
   warning: vi.fn(),
   error: vi.fn(),
-  settings: {} as {
-    visibleApps?: Record<string, boolean>;
-    appOrder?: string[];
-  },
+  settings: {} as { visibleApps?: VisibleApps; appOrder?: string[] },
   updateSettings: vi.fn(),
   autoSaveSettings: vi.fn(async () => null),
   dragEndHandlers: [] as ((event: DragEndEvent) => void)[],
@@ -588,6 +586,39 @@ describe("AppsPage layout, grouping and diagnostics", () => {
 });
 
 describe("AppsPage visibility column", () => {
+  beforeEach(() => {
+    mocks.settings.visibleApps = undefined;
+    mocks.updateSettings.mockReset();
+    mocks.getToolVersions.mockResolvedValue([]);
+    mocks.probeToolInstallations.mockResolvedValue([]);
+    mocks.listToolInstallations.mockResolvedValue([]);
+  });
+
+  it("does not count a retained Qoder setting as a visible application", async () => {
+    vi.resetModules();
+    const { APP_IDS, DEFAULT_VISIBLE_APPS } = await import(
+      "@/config/appConfig"
+    );
+    mocks.settings.visibleApps = {
+      ...DEFAULT_VISIBLE_APPS,
+      ...Object.fromEntries(APP_IDS.map((app) => [app, false])),
+      dsh: true,
+      qoder: true,
+    };
+    mocks.updateSettings.mockClear();
+    try {
+      await renderApps();
+      const toggle = card("DeepSeek Harness").getByRole("switch");
+      expect(toggle).toBeChecked();
+      expect(toggle).toBeDisabled();
+      fireEvent.click(toggle);
+      expect(mocks.updateSettings).not.toHaveBeenCalled();
+      expect(mocks.settings.visibleApps.qoder).toBe(true);
+    } finally {
+      mocks.settings.visibleApps = undefined;
+    }
+  });
+
   it("renders the sidebar visibility switches small with the action color", async () => {
     vi.resetModules();
     await renderApps();
@@ -646,29 +677,10 @@ describe("AppsPage visibility column", () => {
   it("keeps CodeBuddy on when it is the last visible app", async () => {
     vi.resetModules();
     mocks.updateSettings.mockReset();
-    mocks.settings = {
-      visibleApps: Object.fromEntries(
-        [
-          "claude",
-          "claude-desktop",
-          "codex",
-          "gemini",
-          "grokbuild",
-          "opencode",
-          "openclaw",
-          "hermes",
-          "pi",
-          "mcode",
-          "kimi",
-          "dsh",
-          "agy",
-          "omp",
-          "copilot",
-          "workbuddy",
-          "zcode",
-        ].map((app) => [app, false]),
-      ),
-    };
+    const { DEFAULT_VISIBLE_APPS } = await import("@/config/appConfig");
+    const visibleApps = { ...DEFAULT_VISIBLE_APPS, qoder: false };
+    for (const app of APP_IDS) visibleApps[app] = app === "codebuddy";
+    mocks.settings = { visibleApps };
     try {
       await renderApps();
       const toggle = card("CodeBuddy").getByRole("switch", {
@@ -685,6 +697,8 @@ describe("AppsPage visibility column", () => {
 
   it("attaches Antigravity Desktop detection under Antigravity CLI and shares the single sidebar switch", async () => {
     vi.resetModules();
+    // 分组依赖真实工具安装状态，恢复被可见性测试组置空的标准探测夹具。
+    resetAppsPageMocks(mocks, state);
     missing.clear();
     missing.add("agy");
     mocks.agyDesktopStatus = {
@@ -694,7 +708,12 @@ describe("AppsPage visibility column", () => {
       installPath: "/Applications/Antigravity.app",
       dataDirExists: true,
     };
-    mocks.settings = { visibleApps: { claude: true, agy: true } };
+    const { DEFAULT_VISIBLE_APPS } = await import("@/config/appConfig");
+    const visibleApps = { ...DEFAULT_VISIBLE_APPS, qoder: false };
+    for (const app of APP_IDS) {
+      visibleApps[app] = app === "claude" || app === "agy";
+    }
+    mocks.settings = { visibleApps };
 
     await renderApps();
 
@@ -745,6 +764,8 @@ describe("AppsPage visibility column", () => {
 
   it("groups Antigravity under not-installed when neither CLI nor Desktop is present and refreshes Desktop status on check", async () => {
     vi.resetModules();
+    // 分组依赖真实工具安装状态，恢复被可见性测试组置空的标准探测夹具。
+    resetAppsPageMocks(mocks, state);
     missing.clear();
     missing.add("agy");
     mocks.agyDesktopStatus = {

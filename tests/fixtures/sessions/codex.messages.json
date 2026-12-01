@@ -19,7 +19,7 @@
     "blocks": [
       {
         "type": "text",
-        "text": "# AGENTS.md instructions for /Users/yovinchen/Projects/demo-app\n\n<INSTRUCTIONS>\n- 默认简体中文回复。\n- 提交信息使用 Conventional Commits。\n</INSTRUCTIONS>",
+        "text": "# AGENTS.md instructions for /Users/example/Projects/demo-app\n\n<INSTRUCTIONS>\n- 默认简体中文回复。\n- 提交信息使用 Conventional Commits。\n</INSTRUCTIONS>",
         "full": {
           "kind": "jsonl",
           "offset": 5120,
@@ -37,7 +37,7 @@
     "blocks": [
       {
         "type": "text",
-        "text": "<environment_context>\n  <cwd>/Users/yovinchen/Projects/demo-app</cwd>\n  <shell>zsh</shell>\n</environment_context>"
+        "text": "<environment_context>\n  <cwd>/Users/example/Projects/demo-app</cwd>\n  <shell>zsh</shell>\n</environment_context>"
       }
     ]
   },
@@ -91,8 +91,8 @@
         "rawName": "exec",
         "kind": "read",
         "title": "sed -n '1,80p' README.md",
-        "detail": "/Users/yovinchen/Projects/demo-app",
-        "inputPreview": "const r = await tools.exec_command({cmd:\"sed -n '1,80p' README.md\", workdir:\"/Users/yovinchen/Projects/demo-app\"});\ntext(r.output);",
+        "detail": "/Users/example/Projects/demo-app",
+        "inputPreview": "const r = await tools.exec_command({cmd:\"sed -n '1,80p' README.md\", workdir:\"/Users/example/Projects/demo-app\"});\ntext(r.output);",
         "inputTotalLen": 131
       }
     ]
@@ -132,8 +132,8 @@
         "rawName": "exec",
         "kind": "search",
         "title": "rg -n \"--legacy\" docs",
-        "detail": "/Users/yovinchen/Projects/demo-app",
-        "inputPreview": "const r = await tools.exec_command({cmd:\"rg -n \\\"--legacy\\\" docs\", workdir:\"/Users/yovinchen/Projects/demo-app\"});\ntext(r.output);",
+        "detail": "/Users/example/Projects/demo-app",
+        "inputPreview": "const r = await tools.exec_command({cmd:\"rg -n \\\"--legacy\\\" docs\", workdir:\"/Users/example/Projects/demo-app\"});\ntext(r.output);",
         "inputTotalLen": 130
       }
     ]
@@ -177,7 +177,7 @@
         "diff": {
           "files": [
             {
-              "path": "/Users/yovinchen/Projects/demo-app/README.md",
+              "path": "/Users/example/Projects/demo-app/README.md",
               "op": "update",
               "added": 3,
               "removed": 2
@@ -345,8 +345,8 @@
         "rawName": "exec",
         "kind": "shell",
         "title": "pnpm build",
-        "detail": "/Users/yovinchen/Projects/demo-app/docs",
-        "inputPreview": "const r = await tools.exec_command({cmd:\"pnpm build\", workdir:\"/Users/yovinchen/Projects/demo-app/docs\"});\ntext(r.output);",
+        "detail": "/Users/example/Projects/demo-app/docs",
+        "inputPreview": "const r = await tools.exec_command({cmd:\"pnpm build\", workdir:\"/Users/example/Projects/demo-app/docs\"});\ntext(r.output);",
         "inputTotalLen": 122
       }
     ]
@@ -532,7 +532,7 @@
         "image": {
           "source": {
             "kind": "local_file",
-            "path": "/Users/yovinchen/.codex/visualizations/2026-10-03/link-graph.png"
+            "path": "/Users/example/.codex/visualizations/2026-10-03/link-graph.png"
           },
           "mediaType": "image/png",
           "size": 58210

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "@/lib/toast";
-import { homeDir, join } from "@tauri-apps/api/path";
 import { settingsApi } from "@/lib/api";
 import {
   DIRECTORY_APP,
@@ -25,8 +24,7 @@ const emptyDirectories = (): ResolvedDirectories => ({
 
 const computeDefaultAppConfigDir = async (): Promise<string | undefined> => {
   try {
-    const home = await homeDir();
-    return await join(home, ".cc-switch");
+    return await settingsApi.getDefaultAppConfigDir();
   } catch (error) {
     console.error(
       "[useDirectorySettings] Failed to resolve default app config dir",
@@ -40,8 +38,7 @@ const computeDefaultConfigDir = async (
   app: DirectoryAppId,
 ): Promise<string | undefined> => {
   try {
-    const home = await homeDir();
-    return await join(home, DIRECTORY_APP[app].defaultFolder);
+    return await settingsApi.getDefaultConfigDir(app);
   } catch (error) {
     console.error(
       "[useDirectorySettings] Failed to resolve default config dir",

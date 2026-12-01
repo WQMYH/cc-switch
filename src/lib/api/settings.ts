@@ -32,6 +32,16 @@ export interface WebDavSyncResult {
   status: string;
 }
 
+export interface ConfigDirectoryDetection {
+  currentDir: string;
+  defaultDir: string;
+  candidates: Array<{
+    path: string;
+    sources: string[];
+    exists: boolean;
+  }>;
+}
+
 export interface AgyDesktopStatus {
   supported: boolean;
   installed: boolean;
@@ -112,6 +122,16 @@ export const settingsApi = {
     return await invoke("get_config_dir", { app: appId });
   },
 
+  async getDefaultConfigDir(appId: AppId): Promise<string> {
+    return await invoke("get_default_config_dir", { app: appId });
+  },
+
+  async detectConfigDirectories(
+    appId: AppId,
+  ): Promise<ConfigDirectoryDetection> {
+    return await invoke("detect_config_directories", { app: appId });
+  },
+
   async getConfigStatus(
     appId: AppId,
   ): Promise<{ exists: boolean; path: string }> {
@@ -144,6 +164,10 @@ export const settingsApi = {
 
   async getAppConfigDirOverride(): Promise<string | null> {
     return await invoke("get_app_config_dir_override");
+  },
+
+  async getDefaultAppConfigDir(): Promise<string> {
+    return await invoke("get_default_app_config_dir");
   },
 
   async setAppConfigDirOverride(path: string | null): Promise<boolean> {

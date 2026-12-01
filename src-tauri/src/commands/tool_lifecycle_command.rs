@@ -1856,11 +1856,11 @@ mod tests {
         );
         assert_eq!(
             kimi_native_install_root(
-                r"C:\Users\sc\.kimi-code\bin\kimi.exe",
-                r"\\?\C:\Users\sc\.kimi-code\bin\kimi.exe"
+                r"C:\Users\example\.kimi-code\bin\kimi.exe",
+                r"\\?\C:\Users\example\.kimi-code\bin\kimi.exe"
             )
             .as_deref(),
-            Some(r"C:\Users\sc\.kimi-code")
+            Some(r"C:\Users\example\.kimi-code")
         );
         assert_eq!(
             kimi_native_install_root(
@@ -1871,8 +1871,8 @@ mod tests {
         );
         assert_eq!(
             kimi_native_install_root(
-                r"C:\Users\sc\AppData\Roaming\npm\kimi.cmd",
-                r"\\?\C:\Users\sc\AppData\Roaming\npm\kimi.cmd"
+                r"C:\Users\example\AppData\Roaming\npm\kimi.cmd",
+                r"\\?\C:\Users\example\AppData\Roaming\npm\kimi.cmd"
             ),
             None
         );
@@ -2167,20 +2167,22 @@ mod tests {
             );
             assert!(!mcode.contains("npm"), "{mcode}");
 
-            let mcode_quoted = mcode_installer_update_command(r"C:\Users\o'brien\.minimax-code");
+            let mcode_quoted =
+                mcode_installer_update_command(r"C:\Users\example'brien\.minimax-code");
             let expected_mcode = powershell_encoded_command(
-                "$env:MCODE_INSTALL_DIR = 'C:\\Users\\o''brien\\.minimax-code'; irm https://filecdn.minimax.chat/public/install.ps1 | iex",
+                "$env:MCODE_INSTALL_DIR = 'C:\\Users\\example''brien\\.minimax-code'; irm https://filecdn.minimax.chat/public/install.ps1 | iex",
             );
             assert_eq!(
                 mcode_quoted.split_once("-EncodedCommand ").map(|(_, e)| e),
                 Some(expected_mcode.as_str())
             );
 
-            let codex_bin = r"C:\Users\o'brien\AppData\Local\Programs\OpenAI\Codex\bin\codex.exe";
-            let codex_real = r"\\?\C:\Users\o'brien\.codex\packages\standalone\releases\0.157.0-x86_64-pc-windows-msvc\bin\codex.exe";
+            let codex_bin =
+                r"C:\Users\example'brien\AppData\Local\Programs\OpenAI\Codex\bin\codex.exe";
+            let codex_real = r"\\?\C:\Users\example'brien\.codex\packages\standalone\releases\0.157.0-x86_64-pc-windows-msvc\bin\codex.exe";
             let codex = anchored_command_from_paths("codex", codex_bin, codex_real).unwrap();
             let expected_codex = powershell_encoded_command(
-                "$env:CODEX_NON_INTERACTIVE = '1'; $env:CODEX_INSTALL_DIR = 'C:\\Users\\o''brien\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin'; $env:CODEX_HOME = 'C:\\Users\\o''brien\\.codex'; irm https://chatgpt.com/codex/install.ps1 | iex",
+                "$env:CODEX_NON_INTERACTIVE = '1'; $env:CODEX_INSTALL_DIR = 'C:\\Users\\example''brien\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin'; $env:CODEX_HOME = 'C:\\Users\\example''brien\\.codex'; irm https://chatgpt.com/codex/install.ps1 | iex",
             );
             assert_eq!(
                 codex.split_once("-EncodedCommand ").map(|(_, e)| e),

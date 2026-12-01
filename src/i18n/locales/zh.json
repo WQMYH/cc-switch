@@ -310,7 +310,8 @@
     "formSubtitleStack": "{{app}}（聚合模式）",
     "editCurrentNoticeFile": "这是正在使用的供应商。保存后会立即写进",
     "editCurrentNoticeFileEnd": "，下一次请求生效。",
-    "editCurrentNotice": "这是正在使用的供应商。保存后立即生效，下一次请求就用新的设置。"
+    "editCurrentNotice": "这是正在使用的供应商。保存后立即生效，下一次请求就用新的设置。",
+    "nativeAccountManaged": "已识别本机连接配置；登录状态、账号切换和编辑由 {{app}} 管理。"
   },
   "claudeCode": {
     "needsRouting": "需要路由"
@@ -620,7 +621,7 @@
     "backupId": "备份ID",
     "backupManager": {
       "title": "数据库备份",
-      "description": "自动备份的数据库快照，可用于恢复到之前的状态",
+      "description": "CC Switch 创建的数据库备份只保留最新一份。自动清理时会保留已重命名或无法识别的文件。",
       "empty": "暂无备份",
       "restore": "恢复",
       "restoring": "恢复中...",
@@ -629,8 +630,8 @@
       "restoreSuccess": "恢复成功！安全备份已创建",
       "restoreFailed": "恢复失败",
       "safetyBackupId": "安全备份ID",
-      "intervalLabel": "自动备份间隔",
-      "retainLabel": "备份保留数量",
+      "intervalLabel": "数据库自动备份间隔",
+      "retainLabel": "Hermes 和 OpenClaw 配置备份保留数量",
       "maxTotalLabel": "备份总大小上限",
       "maxTotalUnlimited": "不限制",
       "maxTotalHint": "默认不限制。设置后，备份文件夹超过此大小时，会从最旧的备份开始删除。最新的一份备份和恢复正在使用的备份始终保留，所以单份备份比上限还大时，文件夹仍可能超过上限。在下次备份或每日维护时生效。",
@@ -1239,6 +1240,69 @@
         "invalidResponse": "服务返回无效数据",
         "unavailable": "服务无法提供数据"
       }
+    },
+    "detectConfigDirectories": "检测目录",
+    "currentConfigDirectory": "CC Switch 当前使用的目录",
+    "configDirectorySourceCurrent": "当前设置",
+    "configDirectorySourceDefault": "默认位置",
+    "configDirectorySourceProcess": "进程环境变量 {{name}}",
+    "configDirectorySourceUser": "用户环境变量 {{name}}",
+    "configDirectorySourceSystem": "系统环境变量 {{name}}",
+    "adoptConfigDirectory": "采用此目录",
+    "detectedDirectorySaveHint": "采用目录后，点击保存以应用更改。",
+    "configDirectoryMissing": "目录不存在或无法确认可用",
+    "noConfigDirectoriesDetected": "未找到候选目录",
+    "configDirectoryDetectionFailed": "目录检测失败，可重新检测。",
+    "zcodeConfigDir": "ZCode 配置目录",
+    "zcodeConfigDirDescription": "覆盖 ZCode 配置目录（默认：~/.zcode）",
+    "qoderGateway": {
+      "credential": "凭据来源",
+      "apiKeySource": "显式 API Key",
+      "unavailableAccount": "CC Codex 账号不可用",
+      "refreshAccounts": "刷新 CC Codex 账号",
+      "planRequirements": "复用明确选中的 CC Codex 账号。仅支持 Responses，需完整 input 历史、store=false 和 stream=true；不会自动换成其他账号。",
+      "loadModels": "读取此账号的模型目录",
+      "availableModels": "账号可用模型",
+      "scope": "通过独立 Qoder 网关接入第三方模型；不改变 Qoder 官方登录、Codex 默认项或原生配置。Qoder 中的 API 类型须与所选供应商一致。",
+      "selected": "已选中",
+      "select": "选择供应商",
+      "edit": "编辑供应商",
+      "remove": "删除供应商",
+      "name": "供应商名称",
+      "baseUrl": "上游 Base URL",
+      "apiKey": "上游 API Key（编辑时留空保留原值）",
+      "format": "供应商 API",
+      "models": "模型 ID（每行一个）",
+      "save": "保存网关供应商",
+      "cancel": "取消编辑",
+      "start": "启动网关并显示连接参数",
+      "setup": "在 Qoder 自定义模型中填入以下地址和本地网关 Key、对应 API 类型及已登记模型 ID。上游凭据仍留在 CC Switch。",
+      "localUrl": "本地网关 Base URL",
+      "localKey": "本地网关 Key"
+    },
+    "qoderAuth": {
+      "scope": "管理显式授权档案；选择档案不代表切换桌面账号。官方 CLI 登录/退出另行完成，此处解绑不会撤销凭据。",
+      "selected": "已选档案",
+      "unverified": "尚未核实账号",
+      "lastVerified": "上次核验",
+      "verify": "核验账号（不发起推理）",
+      "openCli": "打开官方账号 CLI",
+      "cliRequested": "已请求打开账号终端。请在官方 CLI 中完成 /login、/status 或 /logout，再核验本档案。这不代表已登录，也不会切换桌面账号。",
+      "select": "选择档案",
+      "edit": "编辑／重新绑定",
+      "unlink": "解除档案绑定",
+      "deselect": "清除档案选择",
+      "add": "添加授权档案",
+      "label": "档案名称",
+      "cliPath": "Qoder CN CLI（自动检测，仅异常安装位置需要修改）",
+      "nodePath": "Node 可执行文件（可选，默认从 PATH 查找）",
+      "source": "授权来源",
+      "pat": "官方 PAT 环境变量引用",
+      "native": "指定 CLI 登录目录",
+      "env": "环境变量名称（不是令牌内容）",
+      "configDir": "原生 CLI 配置目录（绝对路径）",
+      "save": "保存档案引用",
+      "cancel": "取消"
     }
   },
   "apps": {
@@ -1485,7 +1549,8 @@
     }
   },
   "appSwitcher": {
-    "more": "更多应用"
+    "more": "更多应用",
+    "zcode": "ZCode"
   },
   "grokBuild": {
     "apiBackend": "API Backend",
@@ -2049,7 +2114,9 @@
     "reasoningEffortOff": "不发送",
     "reasoningEffortPassthrough": "原样发送",
     "directModeFormatInUse": "这张卡正在直连使用：改成这种格式后保存，请求会失败。请先切到路由或聚合。",
-    "directModeFormatSwitch": "直连模式下用不了这种格式，切到路由或聚合后才能用这张卡。"
+    "directModeFormatSwitch": "直连模式下用不了这种格式，切到路由或聚合后才能用这张卡。",
+    "nativeDefaultModelHint": "{{client}} 新会话使用的默认模型，请选择当前供应商或托管账号支持的模型。",
+    "nativeManagedAccountRequired": "请先选择 CC 已托管的 Codex 账号"
   },
   "copilot": {
     "automaticFormat": "由路由按模型自动选择",
@@ -2532,7 +2599,8 @@
       "grokbuild": "Grok Build",
       "pi": "Pi",
       "mcode": "MiniMax Code",
-      "label": "按应用筛选"
+      "label": "按应用筛选",
+      "zcode": "ZCode"
     },
     "rawInputLabel": "原始",
     "sessionSync": {
@@ -3023,7 +3091,8 @@
         "opencode": "OpenCode",
         "openclaw": "OpenClaw",
         "hermes": "Hermes",
-        "mcode": "MiniMax Code"
+        "mcode": "MiniMax Code",
+        "zcode": "ZCode"
       }
     },
     "userLevelPath": "用户级 MCP 配置路径",
@@ -4499,8 +4568,10 @@
       "mcode": "安装时运行官方安装脚本，失败时改用 npm",
       "agy": "安装时运行官方安装脚本",
       "copilot": "通过 npm 安装",
-      "omp": "安装时运行官方安装脚本"
-    }
+      "omp": "安装时运行官方安装脚本",
+      "zcode": "桌面版应用，请在 ZCode 内自行更新"
+    },
+    "downloadFromSite": "官网下载"
   },
   "appPage": {
     "moreActions": "{{name}} 的更多操作",
@@ -5603,7 +5674,26 @@
       "editDisabled": "账号下的模型由 DeepSeek Harness 自动提供，无需编辑。",
       "managedHint": "账号在授权中心管理：退出登录后这张卡会自动消失。"
     },
-    "deleteSessionHint": "请在 DeepSeek Harness 中删除此会话，以保持原生历史记录一致。"
+    "deleteSessionHint": "请在 DeepSeek Harness 中删除此会话，以保持原生历史记录一致。",
+    "codexOAuth": {
+      "presetName": "已登录的 ChatGPT 账号",
+      "description": "选择一个已在 CC Switch 登录的账号。保存供应商后，再启用 DSH 路由。",
+      "notEnabled": "尚未启用",
+      "routeActive": "DSH 路由已启用",
+      "routeInactive": "DSH 路由已停止，请重新启用",
+      "routeStatusUnavailable": "无法确认路由状态",
+      "activate": "启用 DSH 路由",
+      "retryActivation": "重试启用 DSH 路由",
+      "accountRequired": "请选择已登录的 ChatGPT 账号",
+      "activationFailed": "无法启用 DSH 路由",
+      "modelRequired": "请添加或选择至少一个模型。",
+      "modelInvalid": "请检查模型 ID、推理设置和容量限制。",
+      "nonLoopback": "请将 CC Switch 代理的监听地址设为 127.0.0.1 或 ::1 等本机地址，再重试。",
+      "configConflict": "DSH 已有相同 ID 的供应商。请换用其他 ID，或在 DSH 中处理冲突。",
+      "proxyUnavailable": "CC Switch 代理不可用。请检查代理设置后重试。",
+      "activationHint": "请检查所选 ChatGPT 账号和 DSH 配置后重试。",
+      "saveFailed": "无法保存供应商。请检查供应商 ID、所选账号和模型后重试。"
+    }
   },
   "autoUpdate": {
     "toggle": "自动下载更新",
@@ -5653,7 +5743,16 @@
     "providerNameHint": "在 ZCode 中显示的名称",
     "providerNamePlaceholder": "我的供应商",
     "toggleModelDetails": "切换模型详情",
-    "activationHint": "ZCode 的供应商是叠加式的：保存后写入 ZCode 的供应商列表，但需要在 ZCode 应用的供应商选择器中手动切换到该供应商才会实际生效。"
+    "activationHint": "ZCode 的供应商是叠加式的：保存后写入 ZCode 的供应商列表，但需要在 ZCode 应用的供应商选择器中手动切换到该供应商才会实际生效。",
+    "addExtraOption": "添加",
+    "extraOptionKey": "键",
+    "extraOptionKeyPlaceholder": "timeout",
+    "extraOptionValue": "值",
+    "extraOptionValuePlaceholder": "600000",
+    "extraOptions": "额外选项",
+    "extraOptionsHint": "配置额外的供应商选项。值会自动解析为合适的类型（数字、布尔等）。",
+    "modelName": "显示名称",
+    "noExtraOptions": "未配置任何额外选项"
   },
   "agy": {
     "official": {

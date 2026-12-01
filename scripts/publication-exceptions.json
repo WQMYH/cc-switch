@@ -1,0 +1,1843 @@
+[
+  {
+    "path": "README.md",
+    "rule": "windows-path",
+    "matches": ["C:/Users/"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "README_DE.md",
+    "rule": "windows-path",
+    "matches": ["C:/Users/"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "README_JA.md",
+    "rule": "windows-path",
+    "matches": ["C:/Users/"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "README_KO.md",
+    "rule": "windows-path",
+    "matches": ["C:/Users/"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "README_RU.md",
+    "rule": "windows-path",
+    "matches": ["C:/Users/"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "README_TR.md",
+    "rule": "windows-path",
+    "matches": ["C:/Users/"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "README_ZH-TW.md",
+    "rule": "windows-path",
+    "matches": ["C:/Users/"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "README_ZH.md",
+    "rule": "windows-path",
+    "matches": ["C:/Users/"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "docs/guides/codex-unified-session-history-guide-en.md",
+    "rule": "windows-path",
+    "matches": ["C:/Users/"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "docs/guides/codex-unified-session-history-guide-ja.md",
+    "rule": "windows-path",
+    "matches": ["C:/Users/"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "docs/guides/codex-unified-session-history-guide-zh.md",
+    "rule": "windows-path",
+    "matches": ["C:/Users/"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "docs/personal-windows-releases.md",
+    "rule": "windows-path",
+    "matches": ["D:/CC"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "docs/release-notes/v4.0.14-en.md",
+    "rule": "windows-path",
+    "matches": ["D:/projects/demo", "d:/projects/demo"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "docs/release-notes/v4.0.14-ja.md",
+    "rule": "windows-path",
+    "matches": ["D:/projects/demo", "d:/projects/demo"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "docs/release-notes/v4.0.14-zh.md",
+    "rule": "windows-path",
+    "matches": ["D:/projects/demo", "d:/projects/demo"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "docs/user-manual/en/5-faq/5.2-questions.md",
+    "rule": "windows-path",
+    "matches": ["C:/Users/"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "docs/user-manual/ja/5-faq/5.2-questions.md",
+    "rule": "windows-path",
+    "matches": ["C:/Users/"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "docs/user-manual/zh/5-faq/5.2-questions.md",
+    "rule": "windows-path",
+    "matches": ["C:/Users/"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src-tauri/src/app_store.rs",
+    "rule": "windows-path",
+    "matches": ["C:/Users"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src-tauri/src/auto_launch.rs",
+    "rule": "windows-path",
+    "matches": ["C:/Program", "D:/缓存/CC"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src-tauri/src/auto_launch.rs",
+    "rule": "home-path",
+    "matches": ["/Users/dev/project/target/debug/cc-switch", "/Users/test/My"],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/src/claude_desktop_config.rs",
+    "rule": "home-path",
+    "matches": [
+      "/home/tester",
+      "/home/tester/.config",
+      "/home/tester/.var/app/com.ccswitch.desktop/config"
+    ],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/src/claude_mcp.rs",
+    "rule": "windows-path",
+    "matches": ["C:/Users/user/.claude", "D:/Workspace/project"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src-tauri/src/codex_config.rs",
+    "rule": "home-path",
+    "matches": [
+      "/Users/me/.codex/my-handwritten-catalog.json",
+      "/home/linuxbrew/.linuxbrew/bin/codex",
+      "/home/user/.codex",
+      "/home/user/.codex/cc-switch-model-catalog.json"
+    ],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/src/codex_rollout_file.rs",
+    "rule": "windows-path",
+    "matches": ["C:/a/rollout-x.jsonl"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src-tauri/src/codex_state_db.rs",
+    "rule": "windows-path",
+    "matches": ["C:/Users/user/.codex/state_5.sqlite"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src-tauri/src/commands/misc.rs",
+    "rule": "windows-path",
+    "matches": [
+      "C:/B",
+      "C:/Users/me/AppData/Roaming/npm/pi.cmd",
+      "C:/Users/me/bin：入口",
+      "C:/a",
+      "C:/b",
+      "C:/cc-switch-path-test",
+      "C:/tools/codex.cmd",
+      "D:/cc-switch-path-test",
+      "D:/npm-global"
+    ],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src-tauri/src/commands/misc.rs",
+    "rule": "home-path",
+    "matches": [
+      "/home/me/.local/bin/pi",
+      "/home/user/.local/bin/pi",
+      "/home/user/.local/bin/pi.bak",
+      "/home/user/.local/bin/pi/n/"
+    ],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/src/commands/terminal_launch.rs",
+    "rule": "windows-path",
+    "matches": [
+      "C:/Users/张三/.cc-switch/agy/relay",
+      "C:/a",
+      "C:/work/",
+      "C:/work/repo",
+      "C:/work/repo/",
+      "e:/n"
+    ],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src-tauri/src/commands/terminal_launch.rs",
+    "rule": "home-path",
+    "matches": [
+      "/Users/me/it",
+      "/home/me/.cc-switch/agy/relay",
+      "/home/me/.cc-switch/agy/relay/n",
+      "/home/me/.grok"
+    ],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/src/commands/tool_discovery.rs",
+    "rule": "windows-path",
+    "matches": [
+      "C:/Program",
+      "C:/ProgramData",
+      "C:/Users/me/.bun/bin/pi.exe",
+      "C:/Users/me/AppData/Local/Volta/bin/codex.exe",
+      "C:/Users/me/AppData/Local/pnpm/codex.cmd",
+      "C:/Users/me/AppData/Roaming/npm/copilot.cmd",
+      "C:/Users/me/AppData/Roaming/npm/pi.cmd",
+      "C:/Users/me/AppData/Roaming/nvm/v22.0.0/codex.cmd",
+      "C:/Users/me/scoop/shims/codex.cmd",
+      "C:/Users/tester",
+      "C:/Users/tester/AppData/Local/Microsoft/WindowsApps",
+      "C:/Users/tester/AppData/Local/pnpm",
+      "C:/Users/tester/AppData/Roaming/npm",
+      "C:/Windows",
+      "C:/path/%%/tail",
+      "C:/tools",
+      "C:/tools/opencode",
+      "C:/tools/opencode.cmd",
+      "C:/tools/opencode.exe",
+      "C:/venvs/tools/SCRIPTS/PI.EXE",
+      "D:/Microsoft",
+      "D:/Scripts/npm-global/pi.cmd",
+      "D:/Scripts/pi.cmd",
+      "D:/npm-global/%DEFINITELY_NOT_A_REAL_VAR_xyz%/bin",
+      "D:/registry",
+      "D:/runtime",
+      "D:/soft/Python/Python311/Scripts/hermes.exe",
+      "D:/soft/Python/Python311/Scripts/pi.exe",
+      "D:/x/copilot-shim/codex.exe"
+    ],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src-tauri/src/commands/tool_discovery.rs",
+    "rule": "home-path",
+    "matches": [
+      "/Users/me/.bun/bin/bun",
+      "/Users/me/.bun/bin/claude",
+      "/Users/me/.bun/bin/codex",
+      "/Users/me/.bun/bin/omp",
+      "/Users/me/.bun/bin/opencode",
+      "/Users/me/.bun/install/global/node_modules/@oh-my-pi/pi-coding-agent/src/cli.ts",
+      "/Users/me/.bun/install/global/node_modules/opencode-ai/bin/opencode",
+      "/Users/me/.codex",
+      "/Users/me/.codex/packages/standalone/releases/0.157.0-aarch64-apple-darwin/bin/codex",
+      "/Users/me/.grok/bin/grok",
+      "/Users/me/.grok/downloads/grok-macos-aarch64",
+      "/Users/me/.local/bin",
+      "/Users/me/.local/bin/claude",
+      "/Users/me/.local/bin/codex",
+      "/Users/me/.local/bin/mcode",
+      "/Users/me/.local/bin/omp",
+      "/Users/me/.local/share/claude/versions/2.1.146",
+      "/Users/me/.local/share/fnm_multishells/12345_abc/bin",
+      "/Users/me/.local/share/fnm_multishells/12345_abc/bin/claude",
+      "/Users/me/.local/share/fnm_multishells/12345_abc/bin/codex",
+      "/Users/me/.local/share/fnm_multishells/12345_abc/bin/npm",
+      "/Users/me/.local/share/fnm_multishells/12345_abc/lib/node_modules/@openai/codex/bin/codex.js",
+      "/Users/me/.local/share/mise/installs/node/22/bin",
+      "/Users/me/.local/share/mise/installs/node/22/bin/claude",
+      "/Users/me/.minimax-code",
+      "/Users/me/.minimax-code/bin/mcode",
+      "/Users/me/.nix-profile/bin/omp",
+      "/Users/me/.npm-global/bin/claude",
+      "/Users/me/.npm-global/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe",
+      "/Users/me/.nvm/versions/node/v22.0.0/bin/codex",
+      "/Users/me/.nvm/versions/node/v22.0.0/bin/omp",
+      "/Users/me/.nvm/versions/node/v22.0.0/lib/node_modules/@oh-my-pi/pi-coding-agent/src/cli.ts",
+      "/Users/me/.nvm/versions/node/v22.0.0/lib/node_modules/@openai/codex/bin/codex.js",
+      "/Users/me/.nvm/versions/node/v22.14.0/bin",
+      "/Users/me/.nvm/versions/node/v22.14.0/bin/codex",
+      "/Users/me/.nvm/versions/node/v22.14.0/bin/gemini",
+      "/Users/me/.nvm/versions/node/v22.14.0/bin/grok",
+      "/Users/me/.nvm/versions/node/v22.14.0/bin/npm",
+      "/Users/me/.nvm/versions/node/v22.14.0/lib/node_modules/@google/gemini-cli/dist/index.js",
+      "/Users/me/.nvm/versions/node/v22.14.0/lib/node_modules/@openai/codex/bin/codex.js",
+      "/Users/me/.nvm/versions/node/v22.14.0/lib/node_modules/@xai-official/grok/bin/grok",
+      "/Users/me/.nvm/versions/node/v22.19.0/bin",
+      "/Users/me/.nvm/versions/node/v22.19.0/bin/codex",
+      "/Users/me/.nvm/versions/node/v22.19.0/bin/mcode",
+      "/Users/me/.nvm/versions/node/v22.19.0/bin/npm",
+      "/Users/me/.nvm/versions/node/v22.19.0/lib/node_modules/@minimax-ai/code/cli.js",
+      "/Users/me/.nvm/versions/node/v22/bin",
+      "/Users/me/.nvm/versions/node/v22/bin/claude",
+      "/Users/me/.nvm/versions/node/v22/bin/openclaw",
+      "/Users/me/.nvm/versions/node/v22/bin:/usr/bin:/bin",
+      "/Users/me/.nvm/versions/node/v22/bin:/usr/bin:/bin:/usr/sbin",
+      "/Users/me/.nvm/versions/node/v22/lib/node_modules/opencode-ai/bin/opencode.exe",
+      "/Users/me/.nvm/versions/node/v22/lib/node_modules/x",
+      "/Users/me/.opencode/bin/opencode",
+      "/Users/me/.volta/bin/claude",
+      "/Users/me/.volta/bin/codex",
+      "/Users/me/.volta/bin/openclaw",
+      "/Users/me/.volta/bin/volta",
+      "/Users/me/.volta/tools/image/packages/codex/lib/node_modules/@openai/codex",
+      "/Users/me/.volta/tools/image/packages/openclaw/lib/node_modules/openclaw",
+      "/Users/me/bin/grok",
+      "/Users/me/go/bin/opencode",
+      "/Users/me/n",
+      "/Users/my",
+      "/home/me/.kimi-code",
+      "/home/me/.kimi-code/bin/kimi",
+      "/home/me/.volta/bin/kimi",
+      "/home/tester",
+      "/home/tester/.bun/bin",
+      "/home/tester/.fnm",
+      "/home/tester/.grok/bin",
+      "/home/tester/.minimax-code/bin",
+      "/home/tester/.opencode/bin",
+      "/home/tester/AppData/Roaming",
+      "/home/tester/AppData/Roaming/fnm",
+      "/home/tester/bin",
+      "/home/tester/go/bin"
+    ],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/src/commands/tool_lifecycle_command.rs",
+    "rule": "windows-path",
+    "matches": [
+      "C:/A",
+      "C:/A&B/npm.cmd",
+      "C:/Foo",
+      "C:/Program",
+      "C:/Tools&Dev/npm.cmd",
+      "C:/Tools&Dev/npm.cmd/",
+      "C:/Users/",
+      "C:/Users/Me/.Codex",
+      "C:/Users/Me/.Codex/Packages/Standalone/releases/0.157.0-x86_64-pc-windows-msvc/bin/codex.exe",
+      "C:/Users/Me/AppData/Local/Programs/OpenAI/Codex/bin",
+      "C:/Users/Me/AppData/Local/Programs/OpenAI/Codex/bin/codex.exe",
+      "C:/Users/me/.minimax-code",
+      "C:/Users/me/.minimax-code/mcode.cmd",
+      "C:/Users/me/AppData/Local/Programs/OpenAI/Codex/bin",
+      "C:/Users/me/AppData/Local/Programs/OpenAI/Codex/bin/codex.exe",
+      "C:/Users/me/AppData/Local/Volta/bin",
+      "C:/Users/me/AppData/Local/Volta/bin/codex.exe",
+      "C:/Users/me/AppData/Roaming/npm/codex.cmd",
+      "C:/Users/me/Code/openclaw",
+      "C:/Users/me/Code/openclaw/codex.cmd",
+      "C:/Users/me/bin",
+      "C:/Users/me/bin/mcode.cmd",
+      "C:/Users/me/npm.cmd",
+      "C:/a/b",
+      "C:/a/b/npm",
+      "C:/a/b/npm.cmd",
+      "C:/foo%bar%/npm.cmd",
+      "C:/foo^bar/npm.cmd",
+      "C:/foo^bar/npm.cmd/",
+      "C:/my",
+      "C:/path%%%%foo%%%%/npm.cmd",
+      "C:/path%foo%/npm.cmd"
+    ],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src-tauri/src/commands/tool_lifecycle_command.rs",
+    "rule": "home-path",
+    "matches": [
+      "/Users/me/.codex",
+      "/Users/me/.codex/packages/app-server-daemon/current/bin/codex",
+      "/Users/me/.codex/packages/standalone/releases/0.157.0-aarch64-apple-darwin/bin/codex",
+      "/Users/me/.local/bin",
+      "/Users/me/.local/bin/codex",
+      "/Users/me/.local/bin/mcode",
+      "/Users/me/.minimax-code",
+      "/Users/me/.minimax-code/bin/mcode",
+      "/Users/me/.minimax/bin/mcode",
+      "/Users/me/.nvm/versions/node/v22.19.0/bin/codex",
+      "/Users/me/.nvm/versions/node/v22.19.0/lib/node_modules/@openai/codex/bin/codex.js",
+      "/Users/me/.volta/bin",
+      "/Users/me/.volta/bin/codex",
+      "/home/me/.kimi-code",
+      "/home/me/.kimi-code/bin/kimi",
+      "/home/me/.local/bin/kimi",
+      "/home/me/.nvm/versions/node/v22.19.0/bin/kimi",
+      "/home/me/.nvm/versions/node/v22.19.0/lib/node_modules/@moonshot-ai/kimi-code/dist/main.mjs",
+      "/home/me/my"
+    ],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/src/commands/tool_process.rs",
+    "rule": "home-path",
+    "matches": ["/home/Jane"],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/src/commands/tool_process.rs",
+    "rule": "windows-path",
+    "matches": ["C:/Users/Jane"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src-tauri/src/commands/tool_uninstall.rs",
+    "rule": "home-path",
+    "matches": [
+      "/Users/me/.local/share/mise/shims/",
+      "/home/me/.local/bin/codex",
+      "/home/me/.local/bin/hermes",
+      "/home/me/hermes/venv/bin/hermes",
+      "/home/me/npm",
+      "/home/me/project/node_modules/.bin/codex",
+      "/home/me/project/node_modules/@openai/codex/bin/codex.js",
+      "/home/me/release/lib/node_modules/@openai/codex/bin/codex.js"
+    ],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/src/config.rs",
+    "rule": "windows-path",
+    "matches": ["C:/Users/Alice"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src-tauri/src/config_directory.rs",
+    "rule": "windows-path",
+    "matches": [
+      "C:/NUL",
+      "C:/device",
+      "D:/config/CON.txt",
+      "D:/data:stream",
+      "D:/detector-test"
+    ],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src-tauri/src/data_migration.rs",
+    "rule": "windows-path",
+    "matches": ["C:/external", "D:/", "Z:/unavailable"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src-tauri/src/data_paths.rs",
+    "rule": "windows-path",
+    "matches": ["C:/example", "D:/Other", "D:/example", "c:/example"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src-tauri/src/hermes_config.rs",
+    "rule": "windows-path",
+    "matches": [
+      "C:/Custom/Local",
+      "C:/Users/tester",
+      "C:/Users/tester/AppData/Local"
+    ],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src-tauri/src/live/project/codex.rs",
+    "rule": "windows-path",
+    "matches": [
+      "C:/...",
+      "C:/Users/user/.codex/cc-switch-model-catalog.json",
+      "C:/Users/user/.codex/config.toml"
+    ],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src-tauri/src/live/project/codex.rs",
+    "rule": "home-path",
+    "matches": [
+      "/home/user/.codex/cc-switch-model-catalog.json",
+      "/home/user/.codex/cc-switch-model-catalog.json/",
+      "/home/user/.codex/config.toml"
+    ],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/src/mcp/hermes.rs",
+    "rule": "home-path",
+    "matches": ["/Users/test"],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/src/mcp/opencode.rs",
+    "rule": "home-path",
+    "matches": ["/Users/test"],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/src/omp_config.rs",
+    "rule": "windows-path",
+    "matches": ["p:/n"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src-tauri/src/prompt_files.rs",
+    "rule": "home-path",
+    "matches": ["/Users/me"],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/src/proxy/privacy_filter/testdata/cases.json",
+    "rule": "home-path",
+    "matches": [
+      "/Users/alice/Documents/a.txt",
+      "/Users/alice/Documents/notes/My"
+    ],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/src/proxy/privacy_filter/tests.rs",
+    "rule": "home-path",
+    "matches": ["/home/user/AbCdEfGh1234567890XyZ"],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/src/services/claude_account/layout.rs",
+    "rule": "home-path",
+    "matches": ["/home/me/.claude"],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/src/services/kimi_oauth/mod.rs",
+    "rule": "windows-path",
+    "matches": ["C:/outside"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src-tauri/src/services/provider/claude_official.rs",
+    "rule": "home-path",
+    "matches": ["/home/me/work-claude"],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/src/services/provider/codex_client_catalog.rs",
+    "rule": "home-path",
+    "matches": [
+      "/Users/me/.codex/config.toml",
+      "/Users/me/.codex/packages/app-server-daemon/releases/0.159.2-aarch64-apple-darwin/bin/codex",
+      "/Users/me/.codex/plugins/",
+      "/Users/me/.codex/plugins/.plugin-appserver/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+      "/Users/me/Library/Application",
+      "/Users/me/codex-tools/run"
+    ],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/src/services/session_usage_codex.rs",
+    "rule": "windows-path",
+    "matches": ["C:/old-codex/archived_sessions/rollout-old-"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src-tauri/src/services/session_usage_dsh.rs",
+    "rule": "windows-path",
+    "matches": ["D:/proj"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src-tauri/src/services/skill.rs",
+    "rule": "windows-path",
+    "matches": ["C:/evil"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src-tauri/src/session_manager/hermes_wsl.rs",
+    "rule": "home-path",
+    "matches": ["/home/user/.hermes/state.db"],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/src/session_manager/hermes_wsl.rs",
+    "rule": "windows-path",
+    "matches": ["C:/Users/user/.hermes/state.db"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src-tauri/src/session_manager/providers/agy.rs",
+    "rule": "home-path",
+    "matches": ["/home/me/.cc-switch/agy/relay"],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/src/session_manager/providers/grokbuild.rs",
+    "rule": "windows-path",
+    "matches": ["C:/work"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src-tauri/src/session_manager/providers/hermes.rs",
+    "rule": "home-path",
+    "matches": ["/home/user/.hermes/state.db", "/home/user/project"],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/src/session_manager/providers/opencode.rs",
+    "rule": "windows-path",
+    "matches": ["C:/Users/..."],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src-tauri/src/session_manager/providers/pi.rs",
+    "rule": "home-path",
+    "matches": ["/home/pi"],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/tests/integration/golden/claude_key_fields.rs",
+    "rule": "home-path",
+    "matches": ["/Users/me/gcp.json"],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/tests/integration/golden/codex_red_lines.rs",
+    "rule": "home-path",
+    "matches": [
+      "/Users/me/hand-written.json",
+      "/Users/me/hand-written.json/",
+      "/Users/me/my-catalog.json",
+      "/Users/me/my-catalog.json/"
+    ],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/tests/integration/golden/import_rows.rs",
+    "rule": "home-path",
+    "matches": ["/Users/me/repo"],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/tests/integration/golden/mcp_bytes.rs",
+    "rule": "home-path",
+    "matches": ["/Users/me/repo"],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/tests/integration/golden/snapshots/mcp/claude.json",
+    "rule": "home-path",
+    "matches": ["/Users/me/repo"],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/tests/integration/golden/snapshots/mcp/codex-config.toml",
+    "rule": "home-path",
+    "matches": ["/Users/me/repo"],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/tests/integration/golden/snapshots/rows/first-run-codex.txt",
+    "rule": "home-path",
+    "matches": ["/Users/me/repo"],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/tests/integration/provider_commands.rs",
+    "rule": "windows-path",
+    "matches": ["a:/n"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src/components/sessions/reader/PathChip.tsx",
+    "rule": "windows-path",
+    "matches": ["C:/foo", "C:/foo，去掉盘符前多余的斜杠"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src/components/sessions/utils.ts",
+    "rule": "windows-path",
+    "matches": ["D:/demo", "d:/demo/"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src/i18n/locales/de.json",
+    "rule": "windows-path",
+    "matches": ["C:/Users/Administrator/.cc-switch"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src/i18n/locales/en.json",
+    "rule": "windows-path",
+    "matches": ["C:/Users/Administrator/.cc-switch"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src/i18n/locales/ja.json",
+    "rule": "windows-path",
+    "matches": ["C:/Users/Administrator/.cc-switch"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src/i18n/locales/ko.json",
+    "rule": "windows-path",
+    "matches": ["C:/Users/Administrator/.cc-switch"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src/i18n/locales/ru.json",
+    "rule": "windows-path",
+    "matches": ["C:/Users/Administrator/.cc-switch"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src/i18n/locales/tr.json",
+    "rule": "windows-path",
+    "matches": ["C:/Users/Administrator/.cc-switch", "n:/npip"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src/i18n/locales/zh-TW.json",
+    "rule": "windows-path",
+    "matches": ["C:/Users/Administrator/.cc-switch"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "src/i18n/locales/zh.json",
+    "rule": "windows-path",
+    "matches": ["C:/Users/Administrator/.cc-switch"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "tests/components/AppsPage.test.tsx",
+    "rule": "home-path",
+    "matches": [
+      "/Users/me/.grok/bin/grok",
+      "/Users/me/.grok/bin/grok-1.0.50",
+      "/Users/me/.nvm/versions/node/v22",
+      "/Users/me/.nvm/versions/node/v22/bin/grok",
+      "/home/me/.workbuddy"
+    ],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "tests/components/AppsPage.test.tsx",
+    "rule": "windows-path",
+    "matches": [
+      "C:/Users/me/.local/share/claude/versions/2.0.0",
+      "C:/remaining/claude.exe",
+      "C:/tools",
+      "C:/tools/$",
+      "C:/tools/unknown.exe"
+    ],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "tests/components/ConfigDirectoryDetection.test.tsx",
+    "rule": "windows-path",
+    "matches": [
+      "C:/default/codex",
+      "C:/manual/codex",
+      "C:/old/codex",
+      "D:/detected/codex",
+      "D:/missing/codex",
+      "D:/native/copilot",
+      "D:/saved/codex"
+    ],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "tests/components/ModelsDevAutoSyncPanel.test.tsx",
+    "rule": "windows-path",
+    "matches": ["C:/Users/test/.cc-switch/model-pricing.json"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "tests/components/PiPromptPanel.test.tsx",
+    "rule": "home-path",
+    "matches": ["/Users/me/.pi/agent/AGENTS.md"],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "tests/components/PromptPanel.test.tsx",
+    "rule": "home-path",
+    "matches": ["/Users/me/.$"],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "tests/components/SessionMarkdown.test.tsx",
+    "rule": "home-path",
+    "matches": [
+      "/Users/me",
+      "/Users/me/proj",
+      "/Users/me/proj/out/shot.png",
+      "/Users/me/proj/src/config.rs"
+    ],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "tests/components/npmBinCollision.test.ts",
+    "rule": "home-path",
+    "matches": ["/home/me/.local/bin/pi"],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "tests/components/npmBinCollision.test.ts",
+    "rule": "windows-path",
+    "matches": [
+      "C:/Users/me/AppData/Roaming/npm/pi.cmd",
+      "C:/Users/me/AppData/Roaming/npm/pi.cmd/r/n"
+    ],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "tests/components/sessionUtils.test.ts",
+    "rule": "home-path",
+    "matches": [
+      "/Users/me/.codex/archived_sessions/rollout.jsonl",
+      "/Users/me/Documents/Codex",
+      "/Users/me/Documents/Codex/2026-09-20/s",
+      "/Users/me/Documents/Codex/2026-09-20/s/work",
+      "/Users/me/archived_sessions/a.jsonl",
+      "/home/u/.gemini/antigravity-cli/brain/aaa-1/$",
+      "/home/u/.gemini/antigravity/brain/aaa-1/$"
+    ],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "tests/components/sessionUtils.test.ts",
+    "rule": "windows-path",
+    "matches": [
+      "C:/Users/me/Documents/Codex",
+      "C:/Users/me/Documents/Codex/2026-11-10/x20",
+      "C:/Users/u/.cc-switch/agy/p/antigravity-cli/brain/aaa-1/$",
+      "C:/work/app",
+      "D:/projects/demo",
+      "c:/users/me/documents/Codex/2026-10-30/wo-d/",
+      "d:/Projects/demo/",
+      "d:/projects/demo"
+    ],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "tests/components/sessions/reader/toolSummary.test.ts",
+    "rule": "home-path",
+    "matches": ["/home/me/notes.md"],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "tests/hooks/useDirectorySettings.test.tsx",
+    "rule": "windows-path",
+    "matches": [
+      "D:/CCSwitch/data",
+      "D:/automatic/$",
+      "D:/automatic/claude",
+      "D:/automatic/codex",
+      "D:/automatic/dsh",
+      "D:/automatic/gemini",
+      "D:/automatic/grokbuild",
+      "D:/automatic/hermes",
+      "D:/automatic/omp",
+      "D:/automatic/openclaw",
+      "D:/automatic/opencode",
+      "D:/automatic/pi",
+      "D:/automatic/zcode"
+    ],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "tests/hooks/useImportSkillsFromApps.test.tsx",
+    "rule": "windows-path",
+    "matches": ["C:/skills.zip"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "tests/hooks/useSettings.test.tsx",
+    "rule": "home-path",
+    "matches": ["/home/mock/.cc-switch"],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "tests/hooks/useSettingsForm.test.tsx",
+    "rule": "home-path",
+    "matches": ["/Users/demo"],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "tests/integration/SettingsDialog.test.tsx",
+    "rule": "windows-path",
+    "matches": [
+      "C:/manual/codex",
+      "C:/manual/dsh",
+      "D:/CCSwitch/data",
+      "D:/CCSwitch/data/picked",
+      "D:/agents/copilot",
+      "D:/agents/dsh",
+      "D:/detected/codex",
+      "D:/env/hermes"
+    ],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "tests/integration/SettingsDialog.test.tsx",
+    "rule": "home-path",
+    "matches": ["/home/mock/.claude", "/home/mock/.codex"],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "tests/integration/wix-update-policy.test.ts",
+    "rule": "windows-path",
+    "matches": [
+      "C:/Apps/CC",
+      "C:/OldNsis/CCSwitch",
+      "C:/Users/Example/AppData/Local",
+      "C:/Users/Example/AppData/Local/Programs/CC",
+      "D://i",
+      "D:/Old/CCSwitch",
+      "D:/OldMsi/CCSwitch",
+      "E:/Current/CCSwitch",
+      "E:/Personal",
+      "E:/UserProfile/Local",
+      "E:/UserProfile/Local/Programs/CC"
+    ],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "tests/lib/modelsDevAutoSync.test.ts",
+    "rule": "windows-path",
+    "matches": ["C:/Users/test/.cc-switch/model-pricing.json"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "tests/msw/handlers.ts",
+    "rule": "home-path",
+    "matches": [
+      "/home/mock/$",
+      "/home/test/.$",
+      "/home/test/.cc-switch/skills"
+    ],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "tests/msw/handlers.ts",
+    "rule": "windows-path",
+    "matches": ["D:/CCSwitch/data"],
+    "reason": "Exact generic Windows fixture, documentation example or OS installation convention; retain the original path behavior."
+  },
+  {
+    "path": "tests/msw/tauriMocks.ts",
+    "rule": "home-path",
+    "matches": ["/home/mock"],
+    "reason": "Exact synthetic account/path fixture or conventional tool prefix; retain path parsing, quoting and renderer coverage."
+  },
+  {
+    "path": "src-tauri/src/agy_config.rs",
+    "rule": "home-path",
+    "matches": ["/home/me", "/home/me/.gemini/bin"],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "src-tauri/src/codex_config/tests.rs",
+    "rule": "home-path",
+    "matches": [
+      "/Users/me/.codex/my-handwritten-catalog.json",
+      "/home/user/.codex",
+      "/home/user/.codex/cc-switch-model-catalog.json"
+    ],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "src-tauri/src/commands/misc.rs",
+    "rule": "home-path",
+    "matches": ["/home/me/.local/bin/pi.bak"],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "src-tauri/src/commands/terminal_launch.rs",
+    "rule": "windows-path",
+    "matches": [
+      "C:/Temp/exit%1.status",
+      "C:/Temp/exit%%1.status.tmp",
+      "C:/Temp/exit%%1.status"
+    ],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "src-tauri/src/commands/tool_discovery/tests.rs",
+    "rule": "home-path",
+    "matches": [
+      "/home/me/.kimi-code/bin/kimi",
+      "/home/me/.kimi-code",
+      "/home/me/.volta/bin/kimi",
+      "/Users/me/.volta/bin/codex",
+      "/Users/me/.nvm/versions/node/v22.0.0/bin/codex",
+      "/Users/me/.nvm/versions/node/v22.0.0/lib/node_modules/@openai/codex/bin/codex.js",
+      "/Users/me/.grok/bin/grok",
+      "/Users/me/bin/grok",
+      "/Users/me/.minimax-code",
+      "/Users/me/.local/bin/claude",
+      "/Users/me/.local/share/claude/versions/2.1.146",
+      "/Users/me/.opencode/bin/opencode",
+      "/Users/me/.grok/downloads/grok-macos-aarch64",
+      "/Users/me/.local/bin/mcode",
+      "/Users/me/.minimax-code/bin/mcode",
+      "/Users/me/.local/bin/codebuddy",
+      "/Users/me/.nvm/versions/node/v22.14.0/bin/gemini",
+      "/Users/me/.nvm/versions/node/v22.14.0/lib/node_modules/@google/gemini-cli/dist/index.js",
+      "/Users/me/.nvm/versions/node/v22.14.0/bin",
+      "/Users/me/.nvm/versions/node/v22.14.0/bin/npm",
+      "/Users/me/.local/share/fnm_multishells/12345_abc/bin/codex",
+      "/Users/me/.local/share/fnm_multishells/12345_abc/lib/node_modules/@openai/codex/bin/codex.js",
+      "/Users/me/.local/share/fnm_multishells/12345_abc/bin",
+      "/Users/me/.local/share/fnm_multishells/12345_abc/bin/npm",
+      "/Users/me/.nvm/versions/node/v22.19.0/bin/mcode",
+      "/Users/me/.nvm/versions/node/v22.19.0/lib/node_modules/@minimax-ai/code/cli.js",
+      "/Users/me/.nvm/versions/node/v22.19.0/bin",
+      "/Users/me/.nvm/versions/node/v22.19.0/bin/npm",
+      "/Users/me/.local/share/mise/installs/node/26.10.0/bin/codebuddy",
+      "/Users/me/.local/share/mise/installs/node/26.10.0/lib/node_modules/@tencent-ai/codebuddy-code/bin/codebuddy",
+      "/Users/me/.local/share/mise/installs/node/26.10.0/bin",
+      "/Users/me/.local/share/mise/installs/node/26.10.0/bin/npm",
+      "/Users/me/.volta/bin/openclaw",
+      "/Users/me/.volta/tools/image/packages/openclaw/lib/node_modules/openclaw",
+      "/Users/me/.volta/bin/volta",
+      "/Users/me/.volta/tools/image/packages/codex/lib/node_modules/@openai/codex",
+      "/Users/me/.bun/bin/opencode",
+      "/Users/me/.bun/install/global/node_modules/opencode-ai/bin/opencode",
+      "/Users/me/.bun/bin/bun",
+      "/Users/me/.local/share/mise/installs/node/22/bin/claude",
+      "/Users/me/.local/share/mise/installs/node/22/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe",
+      "/Users/me/.local/share/mise/installs/node/22/bin",
+      "/Users/me/.local/share/mise/installs/node/22/bin/npm",
+      "/Users/me/.nvm/versions/node/v22/bin/opencode",
+      "/Users/me/.nvm/versions/node/v22/lib/node_modules/opencode-ai/bin/opencode.exe",
+      "/Users/me/.nvm/versions/node/v22/bin",
+      "/Users/me/.nvm/versions/node/v22/bin/npm",
+      "/Users/me/.nvm/versions/node/v22/lib/node_modules/@opencode/cli/bin/opencode.exe",
+      "/Users/me/.bun/install/global/node_modules/@opencode/cli/bin/opencode.exe",
+      "/Users/me/.bun/bin/omp",
+      "/Users/me/.bun/install/global/node_modules/@oh-my-pi/pi-coding-agent/src/cli.ts",
+      "/Users/me/.nvm/versions/node/v22.0.0/bin/omp",
+      "/Users/me/.nvm/versions/node/v22.0.0/lib/node_modules/@oh-my-pi/pi-coding-agent/src/cli.ts",
+      "/Users/me/.nix-profile/bin/omp",
+      "/Users/my",
+      "/Users/me/.nvm/versions/node/v22/bin/openclaw",
+      "/Users/me/.nvm/versions/node/v22.14.0/bin/codex",
+      "/Users/me/.nvm/versions/node/v22.14.0/lib/node_modules/@openai/codex/bin/codex.js",
+      "/Users/me/.codex/packages/standalone/releases/0.157.0-aarch64-apple-darwin/bin/codex",
+      "/Users/me/.bun/bin/codex",
+      "/Users/me/.local/bin/codex",
+      "/Users/me/.nvm/versions/node/v22.19.0/bin/codex",
+      "/Users/me/Library/pnpm/bin/pi",
+      "/Users/me/.local/bin/pi/n",
+      "/Users/me/.local/bin/pi",
+      "/Users/me/.nvm/versions/node/v22/bin:/usr/bin:/bin",
+      "/Users/me/.nvm/versions/node/v22/bin:/usr/bin:/bin:/usr/sbin",
+      "/Users/me/.vite-plus/0XDG_DATA_HOME=relative/0/",
+      "/Users/me/.vite-plus",
+      "/Users/me/.vite-plus|"
+    ],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "src-tauri/src/commands/tool_discovery/tests.rs",
+    "rule": "windows-path",
+    "matches": [
+      "C:/Users/me/AppData/Local/Volta/bin/codex.exe",
+      "C:/Users/me/AppData/Local/pnpm/codex.cmd",
+      "C:/Users/me/AppData/Roaming/nvm/v22.0.0/codex.cmd",
+      "C:/Users/me/scoop/shims/codex.cmd",
+      "D:/soft/Python/Python311/Scripts/pi.exe",
+      "C:/venvs/tools/SCRIPTS/PI.EXE",
+      "D:/Scripts/pi.cmd",
+      "C:/Users/me/.bun/bin/pi.exe",
+      "D:/soft/Python/Python311/Scripts/hermes.exe",
+      "D:/Microsoft",
+      "C:/Users/me/AppData/Roaming/npm/copilot.cmd",
+      "D:/x/copilot-shim/codex.exe",
+      "C:/Users/tester/AppData/Local/Microsoft/WindowsApps",
+      "C:/Users/tester/AppData/Roaming/npm",
+      "C:/path/%%/tail",
+      "C:/Users/tester",
+      "D:/runtime",
+      "D:/registry",
+      "C:/Users/tester/AppData/Local/pnpm"
+    ],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "src-tauri/src/commands/tool_process.rs",
+    "rule": "home-path",
+    "matches": [
+      "/home/jane/.codex",
+      "/home/jane/claude-alt",
+      "/home/jane/.grok",
+      "/home/jane/.openclaw",
+      "/home/jane/.openclaw/openclaw.json"
+    ],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "src-tauri/src/commands/tool_process.rs",
+    "rule": "windows-path",
+    "matches": ["C:/Users/jane/.codex", "C:/path"],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "src-tauri/src/host_open.rs",
+    "rule": "home-path",
+    "matches": ["/home/u/CC.AppImage"],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "src-tauri/src/lib.rs",
+    "rule": "home-path",
+    "matches": ["/Users/alice/demo.app/target/debug/cc-switch"],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/agy.rs",
+    "rule": "windows-path",
+    "matches": [
+      "C:/Users/me/.gemini/antigravity/builtin/plugins/builtin-sample"
+    ],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/cli_fixtures.rs",
+    "rule": "windows-path",
+    "matches": ["C:/fixture/mkt", "C:/fixture/cmkt", "C:/fixture/gmkt"],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/fixtures/README.md",
+    "rule": "windows-path",
+    "matches": ["C:/fixture/…"],
+    "reason": "Exact normalized path in an existing upstream fixture with a synthetic account or conventional test root."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/fixtures/agy-1.5.14/install-in-use.stderr",
+    "rule": "windows-path",
+    "matches": [
+      "C:/fixture/config/plugins/gmail",
+      "C:/fixture/antigravity-cli/cache/marketplaces/antigravity-plugins-official/plugins/gmail/.gmail.old.0000000000000000.tmp:"
+    ],
+    "reason": "Exact normalized path in an existing upstream fixture with a synthetic account or conventional test root."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/fixtures/agy-1.5.14/plugin-list.json",
+    "rule": "windows-path",
+    "matches": [
+      "C:/fixture/home/.gemini/config/plugins/arize-skills",
+      "C:/fixture/home/.gemini/config/plugins/gcalendar",
+      "C:/fixture/home/.gemini/config/plugins/hello"
+    ],
+    "reason": "Exact normalized path in an existing upstream fixture with a synthetic account or conventional test root."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/fixtures/claude-2.1.318/marketplace-list.json",
+    "rule": "windows-path",
+    "matches": ["C:/fixture/mkt"],
+    "reason": "Exact normalized path in an existing upstream fixture with a synthetic account or conventional test root."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/fixtures/claude-2.1.318/plugin-list-available.json",
+    "rule": "windows-path",
+    "matches": [
+      "C:/fixture/cfg/plugins/cache/ccs-test/hello/0.1.0",
+      "C:/fixture/mkt/plugins/hello"
+    ],
+    "reason": "Exact normalized path in an existing upstream fixture with a synthetic account or conventional test root."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/fixtures/claude-2.1.318/plugin-list.json",
+    "rule": "windows-path",
+    "matches": [
+      "C:/fixture/cfg/plugins/cache/ccs-test/hello/0.1.0",
+      "C:/fixture/mkt/plugins/hello"
+    ],
+    "reason": "Exact normalized path in an existing upstream fixture with a synthetic account or conventional test root."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/fixtures/codex-0.167.0/add.json",
+    "rule": "windows-path",
+    "matches": ["C:/fixture/codex/plugins/cache/ccs-test/hello/0.1.0"],
+    "reason": "Exact normalized path in an existing upstream fixture with a synthetic account or conventional test root."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/fixtures/codex-0.167.0/config.toml",
+    "rule": "windows-path",
+    "matches": ["C:/fixture/cmkt"],
+    "reason": "Exact normalized path in an existing upstream fixture with a synthetic account or conventional test root."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/fixtures/codex-0.167.0/marketplace-add-again.json",
+    "rule": "windows-path",
+    "matches": ["C:/fixture/cmkt"],
+    "reason": "Exact normalized path in an existing upstream fixture with a synthetic account or conventional test root."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/fixtures/codex-0.167.0/marketplace-add.json",
+    "rule": "windows-path",
+    "matches": ["C:/fixture/cmkt"],
+    "reason": "Exact normalized path in an existing upstream fixture with a synthetic account or conventional test root."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/fixtures/codex-0.167.0/marketplace-list.json",
+    "rule": "windows-path",
+    "matches": ["C:/fixture/cmkt"],
+    "reason": "Exact normalized path in an existing upstream fixture with a synthetic account or conventional test root."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/fixtures/codex-0.167.0/plugin-list-available.json",
+    "rule": "windows-path",
+    "matches": [
+      "C:/fixture/cmkt/plugins/hello",
+      "C:/fixture/cmkt",
+      "C:/fixture/cmkt/plugins/locked"
+    ],
+    "reason": "Exact normalized path in an existing upstream fixture with a synthetic account or conventional test root."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/fixtures/codex-0.167.0/plugin-list.json",
+    "rule": "windows-path",
+    "matches": ["C:/fixture/cmkt/plugins/hello", "C:/fixture/cmkt"],
+    "reason": "Exact normalized path in an existing upstream fixture with a synthetic account or conventional test root."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/fixtures/grok-1.0.70/config.toml",
+    "rule": "windows-path",
+    "matches": ["C:/fixture/gmkt"],
+    "reason": "Exact normalized path in an existing upstream fixture with a synthetic account or conventional test root."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/fixtures/grok-1.0.70/marketplace-list.json",
+    "rule": "windows-path",
+    "matches": ["C:/fixture/gmkt"],
+    "reason": "Exact normalized path in an existing upstream fixture with a synthetic account or conventional test root."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/fixtures/grok-1.0.70/plugin-list-available.json",
+    "rule": "windows-path",
+    "matches": [
+      "C:/fixture/grok/installed-plugins/c--fixture-gmkt-plugins-hello-00000000",
+      "C:/fixture/gmkt/plugins/hello"
+    ],
+    "reason": "Exact normalized path in an existing upstream fixture with a synthetic account or conventional test root."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/fixtures/grok-1.0.70/plugin-list.json",
+    "rule": "windows-path",
+    "matches": [
+      "C:/fixture/grok/installed-plugins/c--fixture-gmkt-plugins-hello-00000000",
+      "C:/fixture/gmkt/plugins/hello"
+    ],
+    "reason": "Exact normalized path in an existing upstream fixture with a synthetic account or conventional test root."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/fixtures/openclaw-2026.11.1/plugins-list.json",
+    "rule": "windows-path",
+    "matches": [
+      "C:/fixture/openclaw/workspace",
+      "C:/fixture/oc-prefix/node_modules/openclaw/dist/extensions/a2a/index.js",
+      "C:/fixture/oc-prefix/node_modules/openclaw/dist/extensions/a2a",
+      "C:/fixture/openclaw/state/openclaw.sqlite",
+      "C:/fixture/oc-prefix/node_modules/openclaw/dist/extensions/anthropic/index.js",
+      "C:/fixture/oc-prefix/node_modules/openclaw/dist/extensions/anthropic",
+      "C:/fixture/openclaw/extensions/airtable"
+    ],
+    "reason": "Exact normalized path in an existing upstream fixture with a synthetic account or conventional test root."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/fixtures/openclaw-2026.11.1/update-up-to-date.txt",
+    "rule": "windows-path",
+    "matches": [
+      "C:/fixture/octmp/openclaw/openclaw-clawhub-package-wP5SKs/airtable.zip…",
+      "C:/fixture/openclaw/extensions/airtable…"
+    ],
+    "reason": "Exact normalized path in an existing upstream fixture with a synthetic account or conventional test root."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/grok.rs",
+    "rule": "windows-path",
+    "matches": ["C:/mkt/plugins/hello", "C:/mkt"],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/grok.rs",
+    "rule": "home-path",
+    "matches": ["/home/me/.grok/plugins/hello"],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/mod.rs",
+    "rule": "home-path",
+    "matches": [
+      "/home/me/…",
+      "/home/jane/.claude",
+      "/home/jane/.claude/plugins/hello",
+      "/home/jane/.codex/plugins/studio",
+      "/home/jane/a/../b"
+    ],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/mod.rs",
+    "rule": "windows-path",
+    "matches": [
+      "C:/x",
+      "C:/Users/me/.codex/.tmp/plugins",
+      "C:/mkt",
+      "C:/Users/jane/.claude",
+      "C:/用户/.codex",
+      "C:/evil"
+    ],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/openclaw.rs",
+    "rule": "windows-path",
+    "matches": [
+      "C:/Users/me/.openclaw/workspace",
+      "C:/openclaw/dist/extensions/a2a",
+      "C:/Users/me/.openclaw/extensions/hello"
+    ],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/pi.rs",
+    "rule": "windows-path",
+    "matches": ["C:/x", "C:/pkg"],
+    "reason": "Exact path in an upstream CLI usage example."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/pi.rs",
+    "rule": "home-path",
+    "matches": [
+      "/home/me/.pi/agent/npm/node_modules/@scope/tools",
+      "/home/me/.pi/agent/npm/node_modules/@scope/tools/u"
+    ],
+    "reason": "Exact path in an upstream CLI usage example."
+  },
+  {
+    "path": "src-tauri/src/services/session_usage_codex/tests.rs",
+    "rule": "windows-path",
+    "matches": ["C:/old-codex/archived_sessions/rollout-old-"],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "src-tauri/src/services/skill/tests.rs",
+    "rule": "windows-path",
+    "matches": ["C:/evil"],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "tests/components/AppsPage.manualCommands.test.tsx",
+    "rule": "home-path",
+    "matches": ["/home/me/.workbuddy"],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "tests/components/AppsPage.uninstall.test.tsx",
+    "rule": "home-path",
+    "matches": [
+      "/home/me/.workbuddy",
+      "/Users/me/.grok/bin/grok",
+      "/Users/me/.grok/bin/grok-1.0.50",
+      "/Users/me/.nvm/versions/node/v22/bin/grok",
+      "/Users/me/.nvm/versions/node/v22"
+    ],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "tests/components/AppsPage.uninstall.test.tsx",
+    "rule": "windows-path",
+    "matches": [
+      "C:/Users/me/.local/share/claude/versions/2.0.0",
+      "C:/remaining/claude.exe"
+    ],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "tests/components/AppsPage.upgrades.test.tsx",
+    "rule": "home-path",
+    "matches": ["/home/me/.workbuddy"],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "tests/components/AppsPage.upgrades.test.tsx",
+    "rule": "windows-path",
+    "matches": ["C:/npm/opencode.cmd", "C:/npm/$"],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "tests/components/PluginsPage.test.tsx",
+    "rule": "windows-path",
+    "matches": ["C:/work/a", "C:/work/b"],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "tests/components/SessionReader.test.tsx",
+    "rule": "home-path",
+    "matches": [
+      "/Users/me/.gemini/antigravity/brain/desktop-1/.system_generated/logs/transcript_full.jsonl"
+    ],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "tests/components/appsPageTestHelpers.tsx",
+    "rule": "windows-path",
+    "matches": ["C:/tools/$", "C:/tools", "C:/tools/unknown.exe"],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "tests/components/appsPageTestHelpers.tsx",
+    "rule": "home-path",
+    "matches": ["/home/me/.workbuddy"],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "tests/components/sessionUtils.test.ts",
+    "rule": "home-path",
+    "matches": [
+      "/home/u/.gemini/antigravity-ide/brain/aaa-1/$",
+      "/home/u/.gemini/antigravity-acp/brain/aaa-1/$",
+      "/home/u/.t3/userdata/providers/antigravity/abc123/antigravity-acp/brain/aaa-1/$"
+    ],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "tests/components/sessionUtils.test.ts",
+    "rule": "windows-path",
+    "matches": [
+      "C:/Users/u/.t3/userdata/providers/antigravity/abc123/antigravity-acp/brain/aaa-1/$",
+      "C:/work/it"
+    ],
+    "reason": "Exact normalized path in an existing upstream regression test or standard platform path example; matched account and root checked against the candidate policy."
+  },
+  {
+    "path": "src-tauri/src/proxy/privacy_filter/tests.rs",
+    "rule": "credential",
+    "contentSHA256": "0a827eeae992429d4a560c8c0664edf9acdd0be9b923adae68acef4fcba5cb72",
+    "reason": "Known literal used only as redaction input in an upstream unit test."
+  },
+  {
+    "path": "src-tauri/src/proxy/upstream_pool.rs",
+    "rule": "credential",
+    "contentSHA256": "22e65e4fe13a44c9f99ea2a1cc8deaf4bdd62fefaa808c5b767ca189d80c878b",
+    "reason": "Existing publicly shipped TLS_TEST_KEY_PEM for the local loopback TLS tests. It is real parseable test key material and must never be reused as a deployment identity."
+  },
+  {
+    "path": "src-tauri/src/services/s3.rs",
+    "rule": "credential",
+    "contentSHA256": "3c0c3f0758d83cfc243b59422a614021513b25df1159bdb885f52492b5cd3d74",
+    "reason": "AWS published Signature V4 numerical test vector and corresponding expected credential field in the same upstream unit test."
+  },
+  {
+    "path": "tests/lib/frontendLogger.test.ts",
+    "rule": "credential",
+    "contentSHA256": "d639fa28fb29580fe395245397753414bb7f415d963269e89c606b02dba0694f",
+    "reason": "Credential-redaction assertions in two existing upstream frontend tests."
+  },
+  {
+    "path": "CHANGELOG.md",
+    "rule": "windows-path",
+    "matches": ["C:/Users/example"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "src-tauri/src/commands/agy_account.rs",
+    "rule": "home-path",
+    "matches": ["/Users/example"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "src-tauri/src/commands/terminal_launch.rs",
+    "rule": "windows-path",
+    "matches": ["C:/Users/example"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "src-tauri/src/commands/terminal_launch.rs",
+    "rule": "windows-path",
+    "matches": ["C:/Users/张三/项目"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "src-tauri/src/commands/tool_discovery/tests.rs",
+    "rule": "windows-path",
+    "matches": ["C:/Users/example/.kimi-code/bin/kimi.exe"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "src-tauri/src/commands/tool_discovery/tests.rs",
+    "rule": "windows-path",
+    "matches": ["C:/Users/example/.kimi-code"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "src-tauri/src/commands/tool_discovery/tests.rs",
+    "rule": "windows-path",
+    "matches": ["C:/Program"],
+    "reason": "Reviewed generic Program Files regression fixture; incomplete lexical match is additionally bound to the complete candidate file.",
+    "contentSHA256": "9b5ae88e4d8ad30b218b9c534c06fc0f36c6ce959123656466660a7346a9f6c4"
+  },
+  {
+    "path": "src-tauri/src/commands/tool_lifecycle_command.rs",
+    "rule": "windows-path",
+    "matches": ["C:/Users/example/.kimi-code/bin/kimi.exe"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "src-tauri/src/commands/tool_lifecycle_command.rs",
+    "rule": "windows-path",
+    "matches": ["C:/Users/example/.kimi-code"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "src-tauri/src/commands/tool_lifecycle_command.rs",
+    "rule": "windows-path",
+    "matches": ["C:/Users/example/AppData/Roaming/npm/kimi.cmd"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "src-tauri/src/commands/tool_lifecycle_command.rs",
+    "rule": "windows-path",
+    "matches": ["C:/Users/example"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "src-tauri/src/config.rs",
+    "rule": "windows-path",
+    "matches": ["C:/Users/example/.config/opencode"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "src-tauri/src/data_paths.rs",
+    "rule": "windows-path",
+    "matches": ["E:/fixture-cache"],
+    "reason": "Exact synthetic storage/parser fixture retained for argument, volume and traversal regression coverage."
+  },
+  {
+    "path": "src-tauri/src/prompt_files.rs",
+    "rule": "home-path",
+    "matches": ["/Users/example"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "src-tauri/src/prompt_files.rs",
+    "rule": "home-path",
+    "matches": ["/Users/example/SOUL.md"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "src-tauri/src/services/omo.rs",
+    "rule": "windows-path",
+    "matches": ["C:/Users/example"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "src-tauri/src/services/omo.rs",
+    "rule": "windows-path",
+    "matches": ["C:/Users/example/.config/opencode"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/mod.rs",
+    "rule": "windows-path",
+    "matches": [
+      "Z:/fixture-npm/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk.js:47/n/"
+    ],
+    "reason": "Exact fictional CLI stack-frame fixture; stack shape and parser suffixes retained."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/mod.rs",
+    "rule": "windows-path",
+    "matches": ["Z:/fixture-npm/chunk.js:277:6032/n/"],
+    "reason": "Exact fictional CLI stack-frame fixture; stack shape and parser suffixes retained."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/mod.rs",
+    "rule": "home-path",
+    "matches": ["/home/example/C:/evil"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/pi.rs",
+    "rule": "windows-path",
+    "matches": ["Z:/fixture-source/pkg"],
+    "reason": "Exact fictional local-package fixture root, not an operator checkout."
+  },
+  {
+    "path": "src-tauri/src/services/plugin_manager/pi.rs",
+    "rule": "windows-path",
+    "matches": ["Z:/fixture-source/my-pkg/"],
+    "reason": "Exact fictional local-package fixture root, not an operator checkout."
+  },
+  {
+    "path": "tests/components/AppsPage.upgrades.test.tsx",
+    "rule": "windows-path",
+    "matches": ["C:/Program"],
+    "reason": "Reviewed generic Program Files regression fixture; incomplete lexical match is additionally bound to the complete candidate file.",
+    "contentSHA256": "d0aab0b1135cd0fc08f58043c3e831facf567af0270913e560c3a99f1bca575e"
+  },
+  {
+    "path": "tests/components/HermesMemoryPanel.test.tsx",
+    "rule": "home-path",
+    "matches": ["/Users/example/.hermes"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/components/SessionReader.test.tsx",
+    "rule": "home-path",
+    "matches": ["/Users/example/Projects/demo-app"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/components/SkillsStorageSheet.test.tsx",
+    "rule": "home-path",
+    "matches": ["/Users/example/.cc-switch/skills"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/components/sessions/reader/toolSummary.test.ts",
+    "rule": "home-path",
+    "matches": ["/Users/example/Projects/demo-app"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/claude.messages.json",
+    "rule": "home-path",
+    "matches": ["/Users/example/Projects/demo-app"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/claude.messages.json",
+    "rule": "home-path",
+    "matches": ["/Users/example/Projects/demo-app/Cargo.toml"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/claude.messages.json",
+    "rule": "home-path",
+    "matches": ["/Users/example/Projects/demo-app/Cargo.toml/"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/claude.messages.json",
+    "rule": "home-path",
+    "matches": ["/Users/example/Projects/demo-app/src/net/client.rs"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/claude.messages.json",
+    "rule": "home-path",
+    "matches": ["/Users/example/Projects/demo-app/src/net/client.rs/"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/claude.messages.json",
+    "rule": "home-path",
+    "matches": [
+      "/Users/example/.claude/projects/-Users-yovinchen-Projects-demo-app/6f1c2d3e-8a9b-4c5d-9e0f-1a2b3c4d5e6f/tool-results/toolu_10Bash.txt"
+    ],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/claude.messages.json",
+    "rule": "home-path",
+    "matches": ["/Users/example/Projects/demo-app/CHANGELOG.md"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/claude.messages.json",
+    "rule": "home-path",
+    "matches": ["/Users/example/Projects/demo-app/CHANGELOG.md/"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/codex.messages.json",
+    "rule": "home-path",
+    "matches": ["/Users/example/Projects/demo-app/n/n"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/codex.messages.json",
+    "rule": "home-path",
+    "matches": ["/Users/example/Projects/demo-app"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/codex.messages.json",
+    "rule": "home-path",
+    "matches": ["/Users/example/Projects/demo-app/"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/codex.messages.json",
+    "rule": "home-path",
+    "matches": ["/Users/example/Projects/demo-app/README.md"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/codex.messages.json",
+    "rule": "home-path",
+    "matches": ["/Users/example/Projects/demo-app/docs"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/codex.messages.json",
+    "rule": "home-path",
+    "matches": ["/Users/example/Projects/demo-app/docs/"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/codex.messages.json",
+    "rule": "home-path",
+    "matches": [
+      "/Users/example/.codex/visualizations/2026-10-03/link-graph.png"
+    ],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/gemini.messages.json",
+    "rule": "home-path",
+    "matches": ["/Users/example/Projects/demo-app/src/main.ts"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/gemini.messages.json",
+    "rule": "home-path",
+    "matches": ["/Users/example/Projects/demo-app/src/main.ts/"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/gemini.messages.json",
+    "rule": "home-path",
+    "matches": ["/Users/example/Projects/demo-app/src/config.ts"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/gemini.messages.json",
+    "rule": "home-path",
+    "matches": ["/Users/example/Projects/demo-app/src/config.ts/"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/opencode.messages.json",
+    "rule": "home-path",
+    "matches": ["/Users/example/Projects/demo-app/package.json"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/opencode.messages.json",
+    "rule": "home-path",
+    "matches": ["/Users/example/Projects/demo-app/package.json/"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/opencode.messages.json",
+    "rule": "home-path",
+    "matches": ["/Users/example/Projects/demo-app"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/opencode.messages.json",
+    "rule": "home-path",
+    "matches": ["/Users/example/Projects/demo-app/"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/pi.messages.json",
+    "rule": "home-path",
+    "matches": [
+      "/Users/example/Projects/demo-app/src/components/LoginButton.tsx"
+    ],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/pi.messages.json",
+    "rule": "home-path",
+    "matches": [
+      "/Users/example/Projects/demo-app/src/components/LoginButton.tsx/"
+    ],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/pi.messages.json",
+    "rule": "home-path",
+    "matches": ["/Users/example/Projects/demo-app/docs/screens/login-dark.png"],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/pi.messages.json",
+    "rule": "home-path",
+    "matches": [
+      "/Users/example/Projects/demo-app/docs/screens/login-dark.png/"
+    ],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "tests/fixtures/sessions/pi.messages.json",
+    "rule": "home-path",
+    "matches": [
+      "/Users/example/Projects/demo-app/src/components/LoginButton.tsx."
+    ],
+    "reason": "Exact fictional account path; paired fixture inputs and expectations were sanitized consistently."
+  },
+  {
+    "path": "src-tauri/src/auto_launch.rs",
+    "rule": "windows-path",
+    "matches": ["Z:/Fixture"],
+    "contentSHA256": "032926b7da5dbf3221a70693d3e5f0f005191781351ad4d7f010b83665614e1b",
+    "reason": "Exact fictional storage, quoting and installer fixtures; additionally bound to complete staged file content."
+  },
+  {
+    "path": "src-tauri/src/data_paths.rs",
+    "rule": "windows-path",
+    "matches": [
+      "Z:/fixture-cache",
+      "Z:/fixture-data",
+      "Z:/fixture-data/../elsewhere",
+      "Z:/fixture-data/../outside",
+      "Z:/other"
+    ],
+    "contentSHA256": "a8859338d0eb0ade218af7815b806b1c2d62a88cc9ea6c37c5dad7da74f7c3de",
+    "reason": "Exact fictional storage, quoting and installer fixtures; additionally bound to complete staged file content."
+  },
+  {
+    "path": "tests/integration/wix-update-policy.test.ts",
+    "rule": "windows-path",
+    "matches": ["Z:/Fixture"],
+    "contentSHA256": "c47068df262ed1b745de0926ab3b04ff335d7a48e47140c1aa55d28725fa7e76",
+    "reason": "Exact fictional storage, quoting and installer fixtures; additionally bound to complete staged file content."
+  },
+  {
+    "path": "src-tauri/src/prompt_files.rs",
+    "rule": "home-path",
+    "matches": ["/Users/test", "/Users/tester", "/Users/tester/SOUL.md"],
+    "reason": "Fictional home and sibling-account prefix fixtures preserve the directory-boundary rejection regression."
+  }
+]

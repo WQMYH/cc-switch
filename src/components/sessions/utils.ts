@@ -6,7 +6,7 @@ import type { SessionMeta, SessionTextRange } from "@/types";
 
 export const UNKNOWN_PROJECT_DIR_KEY = "__unknown_project_dir__";
 
-/** 会话来源：13 个应用（Claude Desktop 没有自己的会话记录，用 Claude Code 的）。 */
+/** 会话来源（Claude Desktop 使用 Claude Code 的会话记录）。 */
 export const SESSION_APP_IDS = [
   "claude",
   "codex",
@@ -44,9 +44,9 @@ export const SESSION_SOURCE_PATHS: Record<SessionAppId, string[]> = {
   pi: ["~/.pi/agent/sessions"],
   omp: ["~/.omp/agent/sessions"],
   mcode: ["~/.minimax"],
-  kimi: ["~/.kimi-code/sessions"],
   codebuddy: ["~/.codebuddy/projects"],
   dsh: ["~/.dsh/sessions/<project>/<session>/session.v*.jsonl[.zstd]"],
+  kimi: ["~/.kimi-code/sessions"],
   workbuddy: ["~/.workbuddy/projects"],
   zcode: ["~/.zcode/cli/db/db.sqlite"],
   agy: [

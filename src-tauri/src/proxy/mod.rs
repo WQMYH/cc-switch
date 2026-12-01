@@ -12,6 +12,7 @@ pub(crate) mod codex_quota_protection;
 pub(crate) mod content_encoding;
 pub mod copilot_auto_session;
 pub mod copilot_optimizer;
+mod dsh;
 pub mod error;
 pub mod error_mapper;
 pub(crate) mod failover_switch;
@@ -49,5 +50,6 @@ pub mod usage;
 mod tests_issue_7271;
 
 pub use circuit_breaker::CircuitBreakerConfig;
+pub(crate) use dsh::{new_dsh_oauth_route_key, DshOAuthRouteBinding};
 pub use error::ProxyError;
 pub use session::extract_session_id;

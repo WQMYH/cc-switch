@@ -167,12 +167,20 @@ const CHILD_A_PAGE_2_ID: &str = "00000000-0000-4000-8000-000000000006";
 thread_local! {
     static CODEX_PARSE_COUNTS: std::cell::RefCell<HashMap<PathBuf, usize>> =
         std::cell::RefCell::new(HashMap::new());
+    static GUARDIAN_EVIDENCE_READS: std::cell::RefCell<HashMap<PathBuf, usize>> =
+        std::cell::RefCell::new(HashMap::new());
     static FORK_EVIDENCE_READ_COUNTS: std::cell::RefCell<HashMap<PathBuf, usize>> =
         std::cell::RefCell::new(HashMap::new());
 }
 
 pub(super) fn record_codex_parse(path: &Path) {
     CODEX_PARSE_COUNTS.with(|counts| {
+        *counts.borrow_mut().entry(path.to_path_buf()).or_default() += 1;
+    });
+}
+
+pub(super) fn record_guardian_evidence_read(path: &Path) {
+    GUARDIAN_EVIDENCE_READS.with(|counts| {
         *counts.borrow_mut().entry(path.to_path_buf()).or_default() += 1;
     });
 }
@@ -435,6 +443,785 @@ fn codex_usage_rows(db: &Database) -> Result<Vec<(String, i64, i64)>, AppError> 
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| AppError::Database(error.to_string()))?;
     Ok(rows)
+}
+
+fn guardian_test_meta(id: &str, parent: &str, timestamp: &str) -> serde_json::Value {
+    serde_json::json!({
+        "timestamp": timestamp,
+        "type": "session_meta",
+        "payload": {
+            "id": id,
+            "parent_thread_id": parent,
+            "history_mode": "paginated",
+            "source": { "subagent": { "other": "guardian" } }
+        }
+    })
+}
+
+fn guardian_test_counters(input: u64, cached: u64, output: u64) -> serde_json::Value {
+    serde_json::json!({
+        "input_tokens": input,
+        "cached_input_tokens": cached,
+        "cache_write_input_tokens": 0,
+        "output_tokens": output,
+        "reasoning_output_tokens": 0,
+        "total_tokens": input + output
+    })
+}
+
+fn guardian_test_token(
+    total: &serde_json::Value,
+    last: &serde_json::Value,
+    timestamp: &str,
+) -> serde_json::Value {
+    serde_json::json!({
+        "timestamp": timestamp,
+        "type": "event_msg",
+        "payload": {
+            "type": "token_count",
+            "info": {"total_token_usage": total, "last_token_usage": last},
+            "rate_limits": null
+        }
+    })
+}
+
+fn guardian_test_compaction(
+    source_thread: &str,
+    total: &serde_json::Value,
+    last: &serde_json::Value,
+) -> serde_json::Value {
+    serde_json::json!({
+        "type": "compacted",
+        "payload": {
+            "replacement_history": [{"type": "message", "text": "synthetic fixture"}],
+            "latest_token_usage_record": {
+                "thread_id": source_thread,
+                "response_id": "synthetic-response",
+                "usage": last,
+                "thread_token_usage": total
+            }
+        }
+    })
+}
+
+fn guardian_test_task(timestamp: &str) -> serde_json::Value {
+    serde_json::json!({
+        "timestamp": timestamp,
+        "type": "event_msg",
+        "payload": {"type": "task_started"}
+    })
+}
+
+fn guardian_test_files(
+    dir: &Path,
+) -> (
+    PathBuf,
+    PathBuf,
+    Vec<serde_json::Value>,
+    Vec<serde_json::Value>,
+) {
+    let source = rollout_path(dir, CHILD_A_ID);
+    let target = rollout_path(dir, CHILD_B_ID);
+    let total = guardian_test_counters(1000, 100, 100);
+    let last = guardian_test_counters(200, 20, 20);
+    let source_events = vec![
+        guardian_test_meta(CHILD_A_ID, PARENT_ID, "2026-07-10T03:00:00Z"),
+        turn_context_for_model_at("gpt-5", "2026-07-10T03:00:00Z"),
+        guardian_test_task("2026-07-10T03:00:00Z"),
+        guardian_test_token(&total, &last, "2026-07-10T03:00:01Z"),
+    ];
+    let target_events = vec![
+        guardian_test_meta(CHILD_B_ID, PARENT_ID, "2026-07-10T03:20:00Z"),
+        guardian_test_compaction(CHILD_A_ID, &total, &last),
+        serde_json::json!({"type": "world_state", "payload": {}}),
+        turn_context_for_model_at("gpt-5", "2026-07-10T03:20:00Z"),
+        guardian_test_token(&total, &last, "2026-07-10T03:20:01Z"),
+        guardian_test_task("2026-07-10T03:20:02Z"),
+        guardian_test_token(
+            &guardian_test_counters(1300, 130, 130),
+            &guardian_test_counters(300, 30, 30),
+            "2026-07-10T03:20:03Z",
+        ),
+    ];
+    (source, target, source_events, target_events)
+}
+
+fn guardian_seed_old_usage(db: &Database, files: &[PathBuf]) -> Result<(), AppError> {
+    let index = build_rollout_index(files);
+    let mut pass = CodexSyncPass::load(db)?;
+    for path in files {
+        sync_single_codex_file(db, path, &index, &mut pass)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn guardian_prefix_hash_covers_same_size_rewrites_and_compressed_streams() {
+    let dir = tempdir().unwrap();
+    let (_, target, _, mut events) = guardian_test_files(dir.path());
+    write_jsonl(&target, &events);
+    let original_size = fs::metadata(&target).unwrap().len();
+    let (original, _) = guardian_prefix_hash_and_line(&target, 5).unwrap();
+    let compressed = compress_rollout(&target);
+    let (compressed_hash, _) = guardian_prefix_hash_and_line(&compressed, 5).unwrap();
+    assert_eq!(
+        original, compressed_hash,
+        "hash the same decoded JSONL bytes"
+    );
+    events[1]["payload"]["replacement_history"][0]["text"] = "synthetic fixturE".into();
+    write_jsonl(&target, &events);
+    assert_eq!(fs::metadata(&target).unwrap().len(), original_size);
+    let (rewritten, _) = guardian_prefix_hash_and_line(&target, 5).unwrap();
+    assert_ne!(
+        original, rewritten,
+        "same-size history rewrites must change the evidence hash"
+    );
+}
+
+#[test]
+fn guardian_evidence_streams_shared_source_once_for_multiple_offsets() {
+    let dir = tempdir().unwrap();
+    let (_, target, _, mut events) = guardian_test_files(dir.path());
+    events[1]["payload"]["replacement_history"][0]["text"] = "x".repeat(1024 * 1024).into();
+    write_jsonl(&target, &events);
+    let compressed = compress_rollout(&target);
+    let stamp = ParentFileStamp::from_file(&fs::File::open(&compressed).unwrap()).unwrap();
+    let (first, _) = guardian_prefix_hash_and_line(&compressed, 5).unwrap();
+    let (second, _) = guardian_prefix_hash_and_line(&compressed, 7).unwrap();
+    let mut evidence = vec![
+        GuardianFileEvidence {
+            path: compressed.clone(),
+            stamp,
+            line_offset: 7,
+            prefix_hash: second,
+        },
+        GuardianFileEvidence {
+            path: compressed.clone(),
+            stamp,
+            line_offset: 5,
+            prefix_hash: first,
+        },
+        GuardianFileEvidence {
+            path: compressed.clone(),
+            stamp,
+            line_offset: 5,
+            prefix_hash: first,
+        },
+    ];
+    GUARDIAN_EVIDENCE_READS.with(|counts| {
+        counts.borrow_mut().remove(&compressed);
+    });
+    assert!(guardian_evidence_unchanged(&evidence));
+    let reads = GUARDIAN_EVIDENCE_READS.with(|counts| counts.borrow().get(&compressed).copied());
+    assert_eq!(
+        reads,
+        Some(1),
+        "one zstd stream for all requested prefix boundaries"
+    );
+    evidence[0].prefix_hash[0] ^= 1;
+    assert!(
+        !guardian_evidence_unchanged(&evidence),
+        "any mismatched boundary invalidates the batch"
+    );
+}
+
+// Deliberately opt-in: this diagnostic opens an existing database in
+// read-only mode, reads session files, and prints aggregate counts only.
+// It never calls the importer, reconciliation, backup, or schema code.
+#[test]
+#[ignore = "requires explicitly provided read-only diagnostic paths"]
+fn guardian_checkpoint_readonly_diagnostic() -> Result<(), AppError> {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let fail = || AppError::Message("Guardian 只读预演无法完成".to_string());
+    let db_path = std::env::var_os("CC_SWITCH_GUARDIAN_AUDIT_DB").ok_or_else(fail)?;
+    let codex_root = std::env::var_os("CC_SWITCH_GUARDIAN_AUDIT_CODEX_HOME").ok_or_else(fail)?;
+    // Opening a WAL database read-only can require a -shm sidecar. Refuse
+    // it up front so even that incidental filesystem write is impossible.
+    let mut header = [0u8; 20];
+    fs::File::open(&db_path)
+        .and_then(|mut file| file.read_exact(&mut header))
+        .map_err(|_| fail())?;
+    if &header[..16] != b"SQLite format 3\0" || header[18] != 1 || header[19] != 1 {
+        return Err(fail());
+    }
+    let connection =
+        rusqlite::Connection::open_with_flags(&db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|_| fail())?;
+    if !connection
+        .is_readonly(rusqlite::DatabaseName::Main)
+        .map_err(|_| fail())?
+    {
+        return Err(fail());
+    }
+    // query_only changes this connection's setting only, not the file.
+    connection
+        .execute_batch("PRAGMA query_only = ON")
+        .map_err(|_| fail())?;
+    let db = Database {
+        conn: Arc::new(Mutex::new(connection)),
+        read_cache: Arc::default(),
+        route_revisions: Arc::default(),
+        log_count_cache: Arc::default(),
+    };
+    let files = collect_codex_session_files_strict(Path::new(&codex_root)).map_err(|_| fail())?;
+    let index = build_rollout_index(&files);
+    let pass = CodexSyncPass::load(&db).map_err(|_| fail())?;
+    let repairs = collect_guardian_repairs(&db, &files, &index, &pass).map_err(|_| fail())?;
+
+    let mut warning_ids = HashSet::new();
+    let warning_log = std::env::var_os("CC_SWITCH_GUARDIAN_AUDIT_LOG");
+    if let Some(path) = warning_log.as_ref() {
+        let start = std::env::var("CC_SWITCH_GUARDIAN_AUDIT_LOG_START")
+            .ok()
+            .and_then(|value| value.parse::<u64>().ok())
+            .ok_or_else(fail)?;
+        let mut file = fs::File::open(path).map_err(|_| fail())?;
+        let file_len = file.metadata().map_err(|_| fail())?.len();
+        let end = match std::env::var("CC_SWITCH_GUARDIAN_AUDIT_LOG_END") {
+            Ok(value) => value.parse::<u64>().map_err(|_| fail())?,
+            Err(_) => file_len,
+        };
+        if start > end || end > file_len {
+            return Err(fail());
+        }
+        file.seek(SeekFrom::Start(start)).map_err(|_| fail())?;
+        let reader = std::io::BufReader::new(file.take(end - start));
+        for line in reader.lines() {
+            let line = line.map_err(|_| fail())?;
+            if !line.contains("[CODEX-SYNC] 疑似重复会话用量:") {
+                continue;
+            }
+            let Some((_, suffix)) = line.split_once("request_id=") else {
+                continue;
+            };
+            let id = suffix.split(',').next().unwrap_or("").trim();
+            if id.starts_with(CODEX_THREAD_REQUEST_ID_PREFIX) {
+                warning_ids.insert(id.to_string());
+            }
+        }
+    }
+
+    let mut retained_anchors = HashSet::new();
+    let mut selected = HashSet::new();
+    let mut evidence = Vec::new();
+    let mut existing = 0usize;
+    let mut effective_targets = 0usize;
+    {
+        let conn = lock_conn!(db.conn);
+        for repair in &repairs {
+            if !guardian_row_present(&conn, &repair.row, false).map_err(|_| fail())? {
+                continue;
+            }
+            existing += 1;
+            if guardian_row_present(&conn, &repair.row, true).map_err(|_| fail())? {
+                effective_targets += 1;
+            }
+            if retained_anchors.contains(&repair.row.request_id)
+                || !guardian_file_unchanged(&repair.path, repair.stamp)
+            {
+                continue;
+            }
+            for anchor in &repair.anchors {
+                if selected.contains(&anchor.row.request_id)
+                    || !guardian_file_unchanged(&anchor.path, anchor.stamp)
+                    || !guardian_row_present(&conn, &anchor.row, true).map_err(|_| fail())?
+                {
+                    continue;
+                }
+                selected.insert(repair.row.request_id.clone());
+                retained_anchors.insert(anchor.row.request_id.clone());
+                evidence.push(GuardianFileEvidence {
+                    path: repair.path.clone(),
+                    stamp: repair.stamp,
+                    line_offset: repair.line_offset,
+                    prefix_hash: repair.prefix_hash,
+                });
+                evidence.push(GuardianFileEvidence {
+                    path: anchor.path.clone(),
+                    stamp: anchor.stamp,
+                    line_offset: anchor.line_offset,
+                    prefix_hash: anchor.prefix_hash,
+                });
+                break;
+            }
+        }
+    }
+    if !guardian_evidence_unchanged(&evidence) {
+        return Err(fail());
+    }
+    let warning_covered = selected.intersection(&warning_ids).count();
+    println!(
+        "{}",
+        serde_json::json!({
+            "files_scanned": files.len(),
+            "proof_candidates": repairs.len(),
+            "existing_target_rows": existing,
+            "effective_target_rows": effective_targets,
+            "would_correct": selected.len(),
+            "warning_log_supplied": warning_log.is_some(),
+            "warning_unique": warning_ids.len(),
+            "warning_covered": warning_covered,
+            "additional_rows": selected.len().saturating_sub(warning_covered),
+            "evidence_verified": true
+        })
+    );
+    Ok(())
+}
+
+#[test]
+#[serial_test::serial]
+fn guardian_checkpoint_is_never_inserted_when_source_is_accounted() -> Result<(), AppError> {
+    clear_codex_replay_caches();
+    let db = Database::memory()?;
+    let dir = tempdir().unwrap();
+    let (source, target, source_events, target_events) = guardian_test_files(dir.path());
+    write_jsonl(&source, &source_events);
+    write_jsonl(&target, &target_events);
+    let duplicate = format!("{CODEX_THREAD_REQUEST_ID_PREFIX}:{CHILD_B_ID}:1");
+    {
+        let conn = lock_conn!(db.conn);
+        conn.execute_batch(&format!(
+            "CREATE TEMP TABLE guardian_inserts (request_id TEXT);
+             CREATE TEMP TRIGGER guardian_count_insert AFTER INSERT ON main.proxy_request_logs
+             WHEN NEW.request_id = '{duplicate}'
+             BEGIN INSERT INTO guardian_inserts VALUES (NEW.request_id); END;"
+        ))?;
+    }
+    // Input order is intentionally reversed. This is observable by the
+    // trigger even if a later reconciliation would delete the row.
+    let files = vec![target, source];
+    let result = sync_codex_usage_files(&db, &files)?;
+    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert_eq!(result.imported, 2);
+    let conn = lock_conn!(db.conn);
+    let inserts: i64 = conn.query_row("SELECT COUNT(*) FROM guardian_inserts", [], |row| {
+        row.get(0)
+    })?;
+    assert_eq!(inserts, 0, "checkpoint must never be visible to rollup");
+    drop(conn);
+    let rows = codex_usage_rows(&db)?;
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().any(|row| row.0
+        == format!("{CODEX_THREAD_REQUEST_ID_PREFIX}:{CHILD_B_ID}:2")
+        && (row.1, row.2) == (300, 30)));
+    Ok(())
+}
+
+#[test]
+#[serial_test::serial]
+fn guardian_checkpoint_does_not_depend_on_an_anchor_being_repaired() -> Result<(), AppError> {
+    clear_codex_replay_caches();
+    let db = Database::memory()?;
+    let dir = tempdir().unwrap();
+    let (source, middle, source_events, middle_events) = guardian_test_files(dir.path());
+    let last = rollout_path(dir.path(), PARENT_PAGE_ID);
+    let mut last_events = middle_events.clone();
+    last_events[0]["payload"]["id"] = PARENT_PAGE_ID.into();
+    last_events[0]["timestamp"] = "2026-07-10T03:40:00Z".into();
+    last_events[1]["payload"]["latest_token_usage_record"]["thread_id"] = CHILD_B_ID.into();
+    last_events[3]["timestamp"] = "2026-07-10T03:40:00Z".into();
+    last_events[4]["timestamp"] = "2026-07-10T03:40:01Z".into();
+    last_events[5]["timestamp"] = "2026-07-10T03:40:02Z".into();
+    last_events[6]["timestamp"] = "2026-07-10T03:40:03Z".into();
+    write_jsonl(&source, &source_events);
+    write_jsonl(&middle, &middle_events);
+    write_jsonl(&last, &last_events);
+    guardian_seed_old_usage(&db, &[source.clone(), middle.clone()])?;
+    let result = sync_codex_usage_files(&db, &[last, middle, source])?;
+    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    let rows = codex_usage_rows(&db)?;
+    assert!(!rows
+        .iter()
+        .any(|row| row.0 == format!("{CODEX_THREAD_REQUEST_ID_PREFIX}:{CHILD_B_ID}:1")));
+    assert!(
+        rows.iter()
+            .any(|row| row.0 == format!("{CODEX_THREAD_REQUEST_ID_PREFIX}:{PARENT_PAGE_ID}:1")),
+        "the last snapshot is retained if its direct anchor is being removed"
+    );
+    Ok(())
+}
+
+#[test]
+#[serial_test::serial]
+fn guardian_checkpoint_repair_rolls_back_all_rows_on_delete_error() -> Result<(), AppError> {
+    clear_codex_replay_caches();
+    let db = Database::memory()?;
+    let dir = tempdir().unwrap();
+    let (source, first, source_events, first_events) = guardian_test_files(dir.path());
+    let second = rollout_path(dir.path(), PARENT_PAGE_ID);
+    let mut second_events = first_events.clone();
+    second_events[0]["payload"]["id"] = PARENT_PAGE_ID.into();
+    second_events[0]["timestamp"] = "2026-07-10T03:40:00Z".into();
+    second_events[3]["timestamp"] = "2026-07-10T03:40:00Z".into();
+    second_events[4]["timestamp"] = "2026-07-10T03:40:01Z".into();
+    second_events[5]["timestamp"] = "2026-07-10T03:40:02Z".into();
+    second_events[6]["timestamp"] = "2026-07-10T03:40:03Z".into();
+    write_jsonl(&source, &source_events);
+    write_jsonl(&first, &first_events);
+    write_jsonl(&second, &second_events);
+    let files = vec![second, first, source];
+    guardian_seed_old_usage(&db, &files)?;
+    let before = codex_usage_rows(&db)?;
+    let fail_id = format!("{CODEX_THREAD_REQUEST_ID_PREFIX}:{PARENT_PAGE_ID}:1");
+    {
+        let conn = lock_conn!(db.conn);
+        conn.execute_batch(&format!(
+            "CREATE TEMP TRIGGER guardian_abort_delete BEFORE DELETE ON main.proxy_request_logs
+             WHEN OLD.request_id = '{fail_id}'
+             BEGIN SELECT RAISE(ABORT, 'synthetic repair failure'); END;"
+        ))?;
+    }
+    let result = sync_codex_usage_files(&db, &files)?;
+    assert_eq!(result.errors.len(), 1);
+    assert_eq!(
+        codex_usage_rows(&db)?,
+        before,
+        "the whole correction transaction must roll back"
+    );
+    Ok(())
+}
+
+#[test]
+#[serial_test::serial]
+fn guardian_checkpoint_repair_rolls_back_all_rows_on_evidence_change() -> Result<(), AppError> {
+    clear_codex_replay_caches();
+    let db = Database::memory()?;
+    let dir = tempdir().unwrap();
+    let (source, first, source_events, first_events) = guardian_test_files(dir.path());
+    let second = rollout_path(dir.path(), PARENT_PAGE_ID);
+    let mut second_events = first_events.clone();
+    second_events[0]["payload"]["id"] = PARENT_PAGE_ID.into();
+    second_events[0]["timestamp"] = "2026-07-10T03:40:00Z".into();
+    second_events[3]["timestamp"] = "2026-07-10T03:40:00Z".into();
+    second_events[4]["timestamp"] = "2026-07-10T03:40:01Z".into();
+    second_events[5]["timestamp"] = "2026-07-10T03:40:02Z".into();
+    second_events[6]["timestamp"] = "2026-07-10T03:40:03Z".into();
+    write_jsonl(&source, &source_events);
+    write_jsonl(&first, &first_events);
+    write_jsonl(&second, &second_events);
+    let files = vec![second, first, source];
+    guardian_seed_old_usage(&db, &files)?;
+    let before_rows = codex_usage_rows(&db)?;
+    let before_cursor = {
+        let conn = lock_conn!(db.conn);
+        conn.execute(
+            "INSERT INTO usage_daily_rollups (date, app_type, provider_id, model, request_count, input_tokens) VALUES ('2026-06-01', 'codex', '_codex_session', 'synthetic-model', 7, 700)",
+            [],
+        )?;
+        conn.query_row(
+            "SELECT COUNT(*), SUM(last_line_offset) FROM session_log_sync",
+            [],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+        )?
+    };
+    let index = build_rollout_index(&files);
+    let pass = CodexSyncPass::load(&db)?;
+    let mut repairs = collect_guardian_repairs(&db, &files, &index, &pass)?;
+    assert_eq!(repairs.len(), 2);
+    repairs[1].prefix_hash[0] ^= 1;
+    assert!(reconcile_guardian_checkpoints(&db, &repairs).is_err());
+    assert_eq!(
+        codex_usage_rows(&db)?,
+        before_rows,
+        "all tentative deletes must roll back"
+    );
+    let conn = lock_conn!(db.conn);
+    let after_cursor: (i64, i64) = conn.query_row(
+        "SELECT COUNT(*), SUM(last_line_offset) FROM session_log_sync",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    assert_eq!(after_cursor, before_cursor);
+    let rollup: (i64, i64) = conn.query_row(
+        "SELECT request_count, input_tokens FROM usage_daily_rollups WHERE date = '2026-06-01'",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    assert_eq!(rollup, (7, 700));
+    Ok(())
+}
+
+#[test]
+#[serial_test::serial]
+fn guardian_checkpoint_repairs_old_rows_without_changing_cursors_or_indexes() -> Result<(), AppError>
+{
+    clear_codex_replay_caches();
+    let db = Database::memory()?;
+    let dir = tempdir().unwrap();
+    let (source, target, source_events, target_events) = guardian_test_files(dir.path());
+    write_jsonl(&source, &source_events);
+    write_jsonl(&target, &target_events);
+    let source_bytes = fs::read(&source).unwrap();
+    let target_bytes = fs::read(&target).unwrap();
+    // Deliberately scan the child before its source, and first emulate the
+    // old release that already imported the duplicate and advanced cursors.
+    let files = vec![target.clone(), source.clone()];
+    guardian_seed_old_usage(&db, &files)?;
+    assert_eq!(codex_usage_rows(&db)?.len(), 3);
+    let before = {
+        let conn = lock_conn!(db.conn);
+        conn.execute(
+            "INSERT INTO usage_daily_rollups (date, app_type, provider_id, model, request_count, input_tokens) VALUES ('2026-06-01', 'codex', '_codex_session', 'synthetic-model', 7, 700)",
+            [],
+        )?;
+        conn.execute(
+            "CREATE TEMP TABLE guardian_other_snapshot AS SELECT * FROM proxy_request_logs WHERE request_id = ?1",
+            [format!("{CODEX_THREAD_REQUEST_ID_PREFIX}:{CHILD_A_ID}:1")],
+        )?;
+        conn.execute_batch(
+            "UPDATE guardian_other_snapshot SET request_id = 'synthetic-other', data_source = 'dsh_session', app_type = 'dsh', provider_id = '_dsh_session';
+             INSERT INTO proxy_request_logs SELECT * FROM guardian_other_snapshot;
+             CREATE TEMP TABLE guardian_rollup_snapshot AS SELECT * FROM usage_daily_rollups;",
+        )?;
+        conn.query_row(
+            "SELECT last_line_offset FROM session_log_sync WHERE file_path = ?1",
+            [target.to_string_lossy().as_ref()],
+            |row| row.get::<_, i64>(0),
+        )?
+    };
+    let result = sync_codex_usage_files(&db, &files)?;
+    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    let rows = codex_usage_rows(&db)?;
+    assert_eq!(rows.len(), 2);
+    assert!(rows
+        .iter()
+        .any(|row| row.0 == format!("{CODEX_THREAD_REQUEST_ID_PREFIX}:{CHILD_A_ID}:1")));
+    assert!(rows.iter().any(|row| row.0
+        == format!("{CODEX_THREAD_REQUEST_ID_PREFIX}:{CHILD_B_ID}:2")
+        && (row.1, row.2) == (300, 30)));
+    let after = {
+        let conn = lock_conn!(db.conn);
+        let changed: i64 = conn.query_row(
+            "SELECT
+              (SELECT COUNT(*) FROM (SELECT * FROM proxy_request_logs WHERE request_id = 'synthetic-other' EXCEPT SELECT * FROM guardian_other_snapshot)) +
+              (SELECT COUNT(*) FROM (SELECT * FROM guardian_other_snapshot EXCEPT SELECT * FROM proxy_request_logs WHERE request_id = 'synthetic-other')) +
+              (SELECT COUNT(*) FROM (SELECT * FROM usage_daily_rollups EXCEPT SELECT * FROM guardian_rollup_snapshot)) +
+              (SELECT COUNT(*) FROM (SELECT * FROM guardian_rollup_snapshot EXCEPT SELECT * FROM usage_daily_rollups))",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(
+            changed, 0,
+            "other apps and rollups must remain byte-for-byte equivalent"
+        );
+        conn.query_row(
+            "SELECT last_line_offset FROM session_log_sync WHERE file_path = ?1",
+            [target.to_string_lossy().as_ref()],
+            |row| row.get::<_, i64>(0),
+        )?
+    };
+    assert_eq!(before, after);
+    assert_eq!(fs::read(&source).unwrap(), source_bytes);
+    assert_eq!(fs::read(&target).unwrap(), target_bytes);
+    let again = sync_codex_usage_files(&db, &files)?;
+    assert!(again.errors.is_empty(), "{:?}", again.errors);
+    assert_eq!(codex_usage_rows(&db)?, rows);
+    Ok(())
+}
+
+#[test]
+#[serial_test::serial]
+fn guardian_checkpoint_requires_complete_unambiguous_source_evidence() -> Result<(), AppError> {
+    for case in [
+        "not_guardian",
+        "different_parent",
+        "history_not_array",
+        "task_first",
+        "response_first",
+        "missing_limits",
+        "missing_counter",
+        "different_source_signature",
+        "different_full_info",
+        "ambiguous_source",
+        "source_late",
+        "source_after_target_meta",
+        "source_before_own_meta",
+        "target_before_meta",
+        "invalid_meta_timestamp",
+        "incomplete_source_line",
+        "missing_source_row",
+        "different_target_row",
+        "ineffective_source",
+    ] {
+        clear_codex_replay_caches();
+        let db = Database::memory()?;
+        let dir = tempdir().unwrap();
+        let (source, target, mut source_events, mut target_events) =
+            guardian_test_files(dir.path());
+        match case {
+            "not_guardian" => {
+                target_events[0]["payload"]["source"]["subagent"]["other"] = "other".into()
+            }
+            "different_parent" => {
+                source_events[0]["payload"]["parent_thread_id"] = CHILD_B_ID.into()
+            }
+            "history_not_array" => {
+                target_events[1]["payload"]["replacement_history"] =
+                    serde_json::json!({"not": "an array"})
+            }
+            "task_first" => target_events.insert(4, guardian_test_task("2026-07-10T03:20:00Z")),
+            "response_first" => target_events.insert(
+                4,
+                serde_json::json!({"type":"response_item", "payload":{"type":"message"}}),
+            ),
+            "missing_limits" => {
+                target_events[4]["payload"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("rate_limits");
+            }
+            "missing_counter" => {
+                target_events[4]["payload"]["info"]["total_token_usage"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("cache_write_input_tokens");
+            }
+            "different_source_signature" => {
+                source_events[3]["payload"]["info"]["total_token_usage"]
+                    ["reasoning_output_tokens"] = 1.into()
+            }
+            "different_full_info" => {
+                source_events[3]["payload"]["info"]["model_context_window"] = 16384.into()
+            }
+            "ambiguous_source" => {
+                source_events.push(guardian_test_token(
+                    &guardian_test_counters(1100, 110, 110),
+                    &guardian_test_counters(100, 10, 10),
+                    "2026-07-10T03:00:02Z",
+                ));
+                source_events.push(guardian_test_token(
+                    &guardian_test_counters(1000, 100, 100),
+                    &guardian_test_counters(200, 20, 20),
+                    "2026-07-10T03:00:03Z",
+                ));
+            }
+            "source_late" => source_events[3]["timestamp"] = "2026-07-10T03:21:00Z".into(),
+            "source_after_target_meta" => {
+                source_events[3]["timestamp"] = "2026-07-10T03:20:00.500Z".into()
+            }
+            "source_before_own_meta" => {
+                source_events[3]["timestamp"] = "2026-07-10T02:59:59Z".into()
+            }
+            "target_before_meta" => target_events[4]["timestamp"] = "2026-07-10T03:19:59Z".into(),
+            "invalid_meta_timestamp" => target_events[0]["timestamp"] = "not-a-time".into(),
+            _ => {}
+        }
+        write_jsonl(&source, &source_events);
+        write_jsonl(&target, &target_events);
+        if case == "incomplete_source_line" {
+            let mut bytes = fs::read(&source).unwrap();
+            assert_eq!(bytes.pop(), Some(b'\n'));
+            fs::write(&source, bytes).unwrap();
+        }
+        let files = vec![target.clone(), source.clone()];
+        guardian_seed_old_usage(&db, &files)?;
+        {
+            let conn = lock_conn!(db.conn);
+            if case == "missing_source_row" {
+                conn.execute(
+                    "DELETE FROM proxy_request_logs WHERE request_id = ?1",
+                    [format!("{CODEX_THREAD_REQUEST_ID_PREFIX}:{CHILD_A_ID}:1")],
+                )?;
+            }
+            if case == "different_target_row" {
+                conn.execute("UPDATE proxy_request_logs SET input_tokens = input_tokens + 1 WHERE request_id = ?1", [format!("{CODEX_THREAD_REQUEST_ID_PREFIX}:{CHILD_B_ID}:1")])?;
+            }
+            if case == "ineffective_source" {
+                conn.execute_batch("CREATE TEMP TABLE guardian_proxy_fixture AS SELECT * FROM proxy_request_logs WHERE 0")?;
+                conn.execute("INSERT INTO guardian_proxy_fixture SELECT * FROM proxy_request_logs WHERE request_id = ?1", [format!("{CODEX_THREAD_REQUEST_ID_PREFIX}:{CHILD_A_ID}:1")])?;
+                conn.execute_batch("UPDATE guardian_proxy_fixture SET request_id = 'synthetic-proxy', data_source = 'proxy', provider_id = 'synthetic'; INSERT INTO proxy_request_logs SELECT * FROM guardian_proxy_fixture; DROP TABLE guardian_proxy_fixture;")?;
+            }
+        }
+        let before = codex_usage_rows(&db)?;
+        let result = sync_codex_usage_files(&db, &files)?;
+        assert!(result.errors.is_empty(), "{case}: {:?}", result.errors);
+        assert_eq!(codex_usage_rows(&db)?, before, "{case}");
+        assert!(
+            before
+                .iter()
+                .any(|row| row.0 == format!("{CODEX_THREAD_REQUEST_ID_PREFIX}:{CHILD_B_ID}:1")),
+            "{case}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+#[serial_test::serial]
+fn sync_codex_usage_follows_codex_home_without_changing_config_dir() -> Result<(), AppError> {
+    const CHILD_FIXTURE: &str = "CC_SWITCH_TEST_CODEX_USAGE_FIXTURE";
+    if let Some(fixture) = std::env::var_os(CHILD_FIXTURE).map(PathBuf::from) {
+        let fallback_home = fixture.join("fallback-home");
+        let config_dir = fallback_home.join(".codex");
+        let migrated_dir = fixture.join("migrated-codex");
+        assert_eq!(
+            std::env::var_os("CC_SWITCH_TEST_HOME").map(PathBuf::from),
+            Some(fallback_home)
+        );
+        assert_eq!(
+            std::env::var_os("CODEX_HOME").map(PathBuf::from),
+            Some(migrated_dir.clone())
+        );
+        assert_eq!(
+            crate::settings::get_override_dir(&crate::app_config::AppType::Codex),
+            None
+        );
+        assert_eq!(crate::codex_config::get_codex_config_dir(), config_dir);
+        assert_eq!(get_codex_session_dir(), migrated_dir);
+
+        let db = Database::memory()?;
+        let first = sync_codex_usage(&db)?;
+        assert!(first.errors.is_empty(), "{:?}", first.errors);
+        assert_eq!((first.files_scanned, first.imported), (1, 1));
+        let rows = codex_usage_rows(&db)?;
+        assert_eq!(rows.len(), 1);
+        assert_eq!((rows[0].1, rows[0].2), (100, 11));
+
+        let second = sync_codex_usage(&db)?;
+        assert!(second.errors.is_empty(), "{:?}", second.errors);
+        assert_eq!((second.files_scanned, second.imported), (1, 0));
+        assert_eq!(codex_usage_rows(&db)?, rows);
+        assert_eq!(crate::codex_config::get_codex_config_dir(), config_dir);
+        return Ok(());
+    }
+
+    let fixture = tempdir().unwrap();
+    let fallback_home = fixture.path().join("fallback-home");
+    let migrated_dir = fixture.path().join("migrated-codex");
+    for (root, id, input, output) in [
+        (fallback_home.join(".codex"), CHILD_A_ID, 900, 90),
+        (migrated_dir.clone(), PARENT_ID, 100, 11),
+    ] {
+        let sessions = root.join("sessions/2026/07/10");
+        fs::create_dir_all(&sessions).unwrap();
+        write_jsonl(
+            &rollout_path(&sessions, id),
+            &[
+                session_meta(id),
+                turn_context(),
+                token_count(input, 0, output),
+            ],
+        );
+    }
+
+    // A fresh test process isolates both the environment and the settings cache.
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "services::session_usage_codex::tests::sync_codex_usage_follows_codex_home_without_changing_config_dir",
+            "--nocapture",
+        ])
+        .env(CHILD_FIXTURE, fixture.path())
+        .env("CC_SWITCH_TEST_HOME", fallback_home)
+        .env("CODEX_HOME", migrated_dir)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stdout}\n{stderr}");
+    assert!(stdout.contains("1 passed"), "{stdout}");
+    Ok(())
 }
 
 #[test]
@@ -1527,9 +2314,14 @@ fn test_ordinal_fork_after_finished_parent_is_imported() -> Result<(), AppError>
     }
     // A full replay must not bill the inherited total again.
     assert_eq!(sync_test_file(&db, &child, &files)?.imported, 0);
-    // The parent must not be needed at all: an idle parent that never
-    // reaches the fork time no longer blocks the child.
-    assert_eq!(sync_test_file(&db, &child, &[&child as &Path])?.imported, 0);
+    // A cold import needs neither the parent rollout nor a prior cursor.
+    let child_only_db = Database::memory()?;
+    let without_parent = sync_test_file(&child_only_db, &child, &[&child])?;
+    assert_eq!(
+        (without_parent.imported, without_parent.deferred),
+        (1, false)
+    );
+    assert_eq!(codex_usage_rows(&child_only_db)?, codex_usage_rows(&db)?);
 
     // Any other shape keeps the timestamp-aligned path: no ordinal boundary.
     let mut no_boundary = meta.clone();
@@ -1539,17 +2331,17 @@ fn test_ordinal_fork_after_finished_parent_is_imported() -> Result<(), AppError>
         .remove("forked_from_ordinal_exclusive");
     let mut copied = meta.clone();
     copied["ordinal"] = serde_json::json!(0);
-    for (variant, records) in [
-        (no_boundary, vec![turn_context(), event.clone()]),
-        (copied, vec![turn_context(), event.clone()]),
+    for (id, mut variant) in [
+        ("00000000-0000-4000-8000-000000000009", no_boundary),
+        ("00000000-0000-4000-8000-00000000000a", copied),
     ] {
-        let path = rollout_path(dir.path(), "00000000-0000-4000-8000-000000000009");
-        write_jsonl(
-            &path,
-            &std::iter::once(variant).chain(records).collect::<Vec<_>>(),
-        );
-        let result = sync_test_file(&db, &path, &[&parent as &Path, &path])?;
+        // Use matching metadata and file IDs so the fork rule decides the outcome.
+        variant["payload"]["id"] = serde_json::json!(id);
+        let path = rollout_path(dir.path(), id);
+        write_jsonl(&path, &[variant, turn_context(), event.clone()]);
+        let result = sync_test_file(&db, &path, &[&parent, &path])?;
         assert!(result.deferred, "unexpected import for {}", path.display());
+        assert_eq!(result.imported, 0);
     }
     Ok(())
 }
@@ -2644,6 +3436,62 @@ fn test_parse_cumulative_tokens_alt_field_names() {
 fn test_collect_codex_session_files_nonexistent() {
     let files = collect_codex_session_files(Path::new("/nonexistent/path"));
     assert!(files.is_empty());
+}
+
+#[test]
+fn strict_codex_collection_respects_depth_and_deduplicates_rollouts() {
+    let root = tempdir().unwrap();
+    assert!(collect_codex_session_files_strict(root.path())
+        .unwrap()
+        .is_empty());
+
+    let sessions = root
+        .path()
+        .join("sessions")
+        .join("2026")
+        .join("07")
+        .join("10");
+    fs::create_dir_all(sessions.join("too-deep")).unwrap();
+    let plain = sessions.join("active.jsonl");
+    fs::write(&plain, []).unwrap();
+    fs::write(sessions.join("active.jsonl.zst"), []).unwrap();
+    fs::write(sessions.join("too-deep").join("ignored.jsonl"), []).unwrap();
+    assert_eq!(
+        collect_codex_session_files_strict(root.path())
+            .unwrap()
+            .as_slice(),
+        std::slice::from_ref(&plain)
+    );
+
+    let archives = root.path().join("archived_sessions");
+    fs::create_dir_all(archives.join("nested")).unwrap();
+    let compressed = archives.join("archived.jsonl.zst");
+    fs::write(&compressed, []).unwrap();
+    fs::write(archives.join("nested").join("ignored.jsonl"), []).unwrap();
+    let mut expected = vec![plain, compressed];
+    expected.sort();
+    assert_eq!(
+        collect_codex_session_files_strict(root.path()).unwrap(),
+        expected
+    );
+}
+
+#[test]
+fn strict_codex_collection_rejects_a_non_directory_root_after_a_valid_root() {
+    let root = tempdir().unwrap();
+    let sessions = root.path().join("sessions");
+    fs::create_dir(&sessions).unwrap();
+    let file = sessions.join("active.jsonl");
+    fs::write(&file, []).unwrap();
+    let archives = root.path().join("archived_sessions");
+    fs::write(&archives, []).unwrap();
+
+    let error = collect_codex_session_files_strict(root.path()).unwrap_err();
+    assert!(
+        matches!(error, AppError::Io { path, source } if path == archives.display().to_string()
+            && source.kind() == std::io::ErrorKind::NotADirectory)
+    );
+    assert_eq!(collect_codex_session_files(root.path()), [file]);
 }
 
 #[test]
@@ -4299,6 +5147,70 @@ fn compress_rollout(plain: &Path) -> PathBuf {
     compressed
 }
 
+#[test]
+#[serial_test::serial]
+fn sync_from_session_root_imports_compressed_children_and_archived_parents() -> Result<(), AppError>
+{
+    let db = Database::memory()?;
+    let root = tempdir().unwrap();
+    let sessions = root.path().join("sessions/2026/07/10");
+    let archives = root.path().join("archived_sessions");
+    fs::create_dir_all(&sessions).unwrap();
+    fs::create_dir_all(&archives).unwrap();
+    let parent = rollout_path(&archives, PARENT_ID);
+    let child = rollout_path(&sessions, CHILD_A_ID);
+    write_jsonl(
+        &parent,
+        &[
+            session_meta(PARENT_ID),
+            token_count_at(1_000, 900, 100, "2026-07-10T03:00:01Z"),
+            turn_context_at("2026-07-10T03:00:10Z"),
+        ],
+    );
+    write_jsonl(
+        &child,
+        &[
+            session_meta_at(CHILD_A_ID, None, Some(PARENT_ID), "2026-07-10T03:00:05Z"),
+            turn_context(),
+            token_count_at(1_000, 900, 100, "2026-07-10T03:00:06Z"),
+            token_count_at(1_300, 1_050, 150, "2026-07-10T03:00:07Z"),
+        ],
+    );
+    let compressed_child = compress_rollout(&child);
+
+    let first = sync_codex_usage_in(&db, root.path())?;
+    assert!(first.errors.is_empty(), "{:?}", first.errors);
+    assert_eq!(
+        (first.files_scanned, first.imported, first.deferred_files),
+        (2, 2, 0)
+    );
+    let imported = codex_usage_rows(&db)?;
+    assert_eq!(imported.len(), 2);
+    assert!(imported.contains(&(
+        format!("{CODEX_THREAD_REQUEST_ID_PREFIX}:{CHILD_A_ID}:2"),
+        300,
+        50,
+    )));
+
+    let archived_child = archives.join(compressed_child.file_name().unwrap());
+    fs::rename(&compressed_child, archived_child).unwrap();
+    let second = sync_codex_usage_in(&db, root.path())?;
+    assert!(second.errors.is_empty(), "{:?}", second.errors);
+    assert_eq!(
+        (second.files_scanned, second.imported, second.deferred_files),
+        (2, 0, 0)
+    );
+    assert_eq!(codex_usage_rows(&db)?, imported);
+
+    db.reset_codex_usage_in(root.path())?;
+    assert!(codex_usage_rows(&db)?.is_empty());
+    let rebuilt = sync_codex_usage_in(&db, root.path())?;
+    assert!(rebuilt.errors.is_empty(), "{:?}", rebuilt.errors);
+    assert_eq!(rebuilt.imported, 2);
+    assert_eq!(codex_usage_rows(&db)?, imported);
+    Ok(())
+}
+
 fn decompress_rollout(compressed: &Path) -> PathBuf {
     let plain = codex_rollout_file::logical_path(compressed);
     let text = codex_rollout_file::read_to_string(compressed).unwrap();
@@ -4734,12 +5646,13 @@ fn replay_real_codex_corpus() -> Result<(), AppError> {
     // 临时 HOME 里只放一个指向真实语料的只读 symlink，避免测试
     // 触碰真实 ~/.cc-switch / ~/.codex 下的任何其他内容。
     let temp = tempfile::tempdir().expect("create temp home");
-    fs::create_dir_all(temp.path().join(".codex")).expect("mkdir .codex");
+    let replay_codex_dir = temp.path().join(".codex");
+    fs::create_dir_all(&replay_codex_dir).expect("mkdir .codex");
     #[cfg(unix)]
     for directory in ["sessions", "archived_sessions"] {
         let source = real_codex.join(directory);
         if source.is_dir() {
-            std::os::unix::fs::symlink(&source, temp.path().join(".codex").join(directory))
+            std::os::unix::fs::symlink(&source, replay_codex_dir.join(directory))
                 .expect("symlink rollout directory");
         }
     }
@@ -4754,7 +5667,7 @@ fn replay_real_codex_corpus() -> Result<(), AppError> {
         Database::memory()?
     };
     let start = std::time::Instant::now();
-    let result = sync_codex_usage(&db)?;
+    let result = sync_codex_usage_in(&db, &replay_codex_dir)?;
     let full_elapsed = start.elapsed();
     eprintln!(
         "[REPLAY] full reimport: imported={} skipped={} suspected_dup={} deferred={} files={} errors={} elapsed={:.2?}",
@@ -4768,7 +5681,7 @@ fn replay_real_codex_corpus() -> Result<(), AppError> {
     );
 
     let start = std::time::Instant::now();
-    let steady = sync_codex_usage(&db)?;
+    let steady = sync_codex_usage_in(&db, &replay_codex_dir)?;
     eprintln!(
         "[REPLAY] steady pass: imported={} deferred={} elapsed={:.2?}",
         steady.imported,

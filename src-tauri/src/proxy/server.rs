@@ -11,15 +11,17 @@
 use super::{
     browser_guard,
     copilot_auto_session::AutoSessionManager,
+    dsh::{self, DshOAuthRoutes, DshPeer},
     failover_switch::FailoverSwitchManager,
     handlers,
     log_codes::srv as log_srv,
     provider_router::ProviderRouter,
     providers::{codex_chat_history::CodexChatHistoryStore, gemini_shadow::GeminiShadowStore},
     types::*,
-    ProxyError,
+    DshOAuthRouteBinding, ProxyError,
 };
 use crate::database::Database;
+use crate::provider::Provider;
 use axum::{
     extract::DefaultBodyLimit,
     middleware,
@@ -59,6 +61,7 @@ pub struct ProxyState {
 pub struct ProxyServer {
     config: ProxyConfig,
     state: ProxyState,
+    dsh_oauth_routes: Arc<DshOAuthRoutes>,
     shutdown_tx: Arc<RwLock<Option<oneshot::Sender<()>>>>,
     /// 服务器任务句柄，用于等待服务器实际关闭
     server_handle: Arc<RwLock<Option<JoinHandle<()>>>>,
@@ -100,6 +103,7 @@ impl ProxyServer {
         Self {
             config,
             state,
+            dsh_oauth_routes: Arc::new(DshOAuthRoutes::default()),
             shutdown_tx: Arc::new(RwLock::new(None)),
             server_handle: Arc::new(RwLock::new(None)),
         }
@@ -127,6 +131,7 @@ impl ProxyServer {
             .local_addr()
             .map_err(|e| ProxyError::BindFailed(e.to_string()))?;
         let actual_port = local_addr.port();
+        let dsh_generation = self.dsh_oauth_routes.bind(local_addr);
 
         log::info!("[{}] 代理服务器启动于 {local_addr}", log_srv::STARTED);
 
@@ -153,6 +158,7 @@ impl ProxyServer {
         // 启动服务器 — 使用手动 hyper HTTP/1.1 accept loop
         // 开启 preserve_header_case 以捕获客户端请求头的原始大小写
         let state = self.state.clone();
+        let dsh_oauth_routes = self.dsh_oauth_routes.clone();
         let handle = tokio::spawn(async move {
             let _active_listener_guard = active_listener_guard;
             let mut shutdown_rx = shutdown_rx;
@@ -205,6 +211,10 @@ impl ProxyServer {
 
                                     // Insert our own header case map alongside hyper's internal one
                                     parts.extensions.insert(cases);
+                                    parts.extensions.insert(DshPeer {
+                                        address: remote_addr,
+                                        generation: dsh_generation,
+                                    });
                                     parts.extensions.insert(conn_addrs);
 
                                     let body = axum::body::Body::new(body);
@@ -230,6 +240,7 @@ impl ProxyServer {
             }
 
             // 服务器停止后更新状态
+            dsh_oauth_routes.close(Some(dsh_generation));
             state.status.write().await.running = false;
             *state.start_time.write().await = None;
         });
@@ -247,6 +258,7 @@ impl ProxyServer {
     pub async fn stop(&self) -> Result<(), ProxyError> {
         // 1. 发送关闭信号
         if let Some(tx) = self.shutdown_tx.write().await.take() {
+            self.dsh_oauth_routes.close(None);
             let _ = tx.send(());
         } else {
             return Err(ProxyError::NotRunning);
@@ -274,6 +286,37 @@ impl ProxyServer {
         } else {
             Ok(())
         }
+    }
+
+    pub(crate) fn dsh_oauth_base_url(&self, provider_id: &str) -> Result<String, String> {
+        self.dsh_oauth_routes.base_url(provider_id)
+    }
+
+    pub(crate) fn prepare_dsh_oauth_route(
+        &self,
+        draft: &Provider,
+        projected: &serde_json::Value,
+    ) -> Result<DshOAuthRouteBinding, String> {
+        self.dsh_oauth_routes.prepare(draft, projected)
+    }
+
+    pub(crate) fn activate_dsh_oauth_route(
+        &self,
+        binding: DshOAuthRouteBinding,
+    ) -> Result<(), String> {
+        self.dsh_oauth_routes.activate(&self.state.db, binding)
+    }
+
+    pub(crate) fn deactivate_dsh_oauth_route(&self, provider_id: &str) {
+        self.dsh_oauth_routes.deactivate(provider_id);
+    }
+
+    pub(crate) fn has_active_dsh_oauth_routes(&self) -> bool {
+        self.dsh_oauth_routes.has_active(&self.state.db)
+    }
+
+    pub(crate) fn is_dsh_oauth_route_active(&self, provider_id: &str) -> bool {
+        self.dsh_oauth_routes.is_active(&self.state.db, provider_id)
     }
 
     pub async fn get_status(&self) -> ProxyStatus {
@@ -310,7 +353,7 @@ impl ProxyServer {
         );
     }
 
-    fn build_router(&self) -> Router {
+    pub(super) fn build_router(&self) -> Router {
         Router::new()
             // 健康检查
             .route("/health", get(handlers::health_check))
@@ -433,6 +476,7 @@ impl ProxyServer {
             .route("/gemini/v1beta/*path", any(handlers::handle_gemini))
             // Gemini 的 GA 版本也叫 /v1，给原 SDK 留一条出口
             .route("/gemini/v1/*path", any(handlers::handle_gemini))
+            .merge(dsh::routes(self.dsh_oauth_routes.clone()))
             // Antigravity 路由模式：网关地址指向 `<代理>/agy`，genai 走 `/v1beta/...`，
             // openai 走 `/v1/...`，供应商和 Gemini CLI 各管各的。
             .route("/agy/v1beta/*path", any(handlers::handle_agy))

@@ -998,6 +998,16 @@ pub(crate) fn initialize_dsh_profiles(state: &AppState) -> Result<(), AppError> 
         .readable
         .into_iter()
         .filter(|(_, provider)| {
+            // Old direct-mode rows are retained as data. OAuth routes bind to a
+            // listener instance and are published only after explicit activation.
+            if super::is_legacy_dsh_observation(provider)
+                || super::dsh_oauth::is_managed(provider)
+                || super::dsh_oauth::has_local_bearer(&provider.settings_config)
+                || (provider.settings_config["config"].is_string()
+                    && provider.settings_config["api"].is_null())
+            {
+                return false;
+            }
             provider
                 .meta
                 .as_ref()
@@ -1066,6 +1076,9 @@ pub fn sync_current_to_live(state: &AppState) -> Result<(), AppError> {
 
     // Skill sync
     for app_type in AppType::all() {
+        if matches!(app_type, AppType::ClaudeDesktop) {
+            continue;
+        }
         if let Err(e) = crate::services::skill::SkillService::sync_to_app(&state.db, &app_type) {
             log::warn!("同步 Skill 到 {app_type:?} 失败: {e}");
             failures.push(format!("skill/{}: {e}", app_type.as_str()));
@@ -1197,7 +1210,11 @@ pub fn read_live_settings(app_type: AppType) -> Result<Value, AppError> {
         AppType::Mcode => Ok(json!(crate::mcode_config::get_providers()?)),
         AppType::ZCode => Ok(json!(crate::zcode_config::get_providers()?)),
         AppType::Kimi => Ok(json!(crate::kimi_config::get_providers()?)),
-        AppType::Dsh => Ok(json!(crate::dsh_config::get_providers()?)),
+        AppType::Dsh => {
+            let mut providers = crate::dsh_config::get_providers()?;
+            providers.retain(|_, config| !super::dsh_oauth::has_local_bearer(config));
+            Ok(json!(providers))
+        }
         AppType::WorkBuddy => Ok(json!(crate::workbuddy_config::get_providers()?)),
         AppType::Codebuddy => Ok(json!(crate::codebuddy_config::get_providers()?)),
         AppType::Pi => Err(AppError::InvalidInput(

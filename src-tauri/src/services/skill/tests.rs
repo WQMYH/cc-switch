@@ -4811,6 +4811,119 @@ fn resync_all_apps_leaves_openclaw_skills_dir_alone() {
     assert!(own_skill.exists());
 }
 
+#[test]
+#[serial_test::serial]
+fn unsupported_claude_desktop_skill_target_preserves_files_and_flags() {
+    let app = AppType::ClaudeDesktop;
+    let temp = tempdir().unwrap();
+    let home = TestHomeGuard::set(temp.path());
+    let _location = StorageLocationGuard::set(&home, SkillStorageLocation::CcSwitch);
+    let db = Arc::new(Database::memory().unwrap());
+    let mut skill = poisoned_skill("local:test-skill", "test-skill");
+    skill.apps.claude = true;
+    db.save_skill(&skill).unwrap();
+    let before = serde_json::to_value(db.get_installed_skill(&skill.id).unwrap()).unwrap();
+    let source = SkillService::get_ssot_dir().unwrap().join(&skill.directory);
+    write_skill(&source, "managed");
+    fs::write(source.join("payload.bin"), [0, 1, 255, 42]).unwrap();
+    let native_root = temp.path().join(".claude-desktop/skills");
+    let native = native_root.join(&skill.directory);
+    // Identical copies reproduce the old staging bug: ownership
+    // validation succeeds, so only the unsupported-app guard protects it.
+    SkillService::copy_dir_recursive(&source, &native).unwrap();
+    let manifest = fs::read(native.join("SKILL.md")).unwrap();
+    let payload = fs::read(native.join("payload.bin")).unwrap();
+    let mut entries_before: Vec<_> = fs::read_dir(&native_root)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    entries_before.sort();
+
+    for enabled in [true, false] {
+        let error = SkillService::toggle_app(&db, &skill.id, &app, enabled).unwrap_err();
+        assert!(error.to_string().contains("not supported"), "{error:#}");
+    }
+    for result in [
+        SkillService::sync_to_app_dir(&skill.directory, &app),
+        SkillService::remove_from_app(&skill.directory, &app),
+        SkillService::sync_to_app(&db, &app),
+        SkillService::restore_from_backup(&db, "missing-backup", &app).map(|_| ()),
+        SkillService::install_from_zip(&db, &temp.path().join("missing.zip"), &app).map(|_| ()),
+    ] {
+        let error = result.unwrap_err();
+        assert!(error.to_string().contains("not supported"), "{error:#}");
+    }
+    assert!(SkillService::get_app_skills_dir(&app).is_err());
+    assert!(!SkillService::is_sync_managed_app(&app));
+    assert!(native.is_dir());
+    assert_eq!(fs::read(native.join("SKILL.md")).unwrap(), manifest);
+    assert_eq!(fs::read(native.join("payload.bin")).unwrap(), payload);
+    let mut entries_after: Vec<_> = fs::read_dir(&native_root)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    entries_after.sort();
+    assert_eq!(entries_after, entries_before);
+    assert_eq!(
+        serde_json::to_value(db.get_installed_skill(&skill.id).unwrap()).unwrap(),
+        before,
+    );
+}
+
+#[test]
+#[serial_test::serial]
+fn startup_migration_imports_dsh_and_claude_without_changing_native_files() {
+    for use_snapshot in [false, true] {
+        let temp = tempdir().unwrap();
+        let home = TestHomeGuard::set(temp.path());
+        let _location = StorageLocationGuard::set(&home, SkillStorageLocation::CcSwitch);
+        let _pi_dir = crate::pi_config::test_support::TestAgentDir::new();
+        let db = Arc::new(Database::memory().unwrap());
+        let native = crate::dsh_config::data_dir().join("skills/dsh-native");
+        write_skill(&native, "dsh-native");
+        fs::write(native.join("payload.bin"), [255, 0, 7]).unwrap();
+        let manifest = fs::read(native.join("SKILL.md")).unwrap();
+        let payload = fs::read(native.join("payload.bin")).unwrap();
+        let supported = SkillService::get_app_skills_dir(&AppType::Claude)
+            .unwrap()
+            .join("claude-native");
+        write_skill(&supported, "claude-native");
+        if use_snapshot {
+            db.set_setting(
+                "skills_ssot_migration_snapshot",
+                &serde_json::json!([
+                    {"directory":"dsh-native", "app_type":"dsh"},
+                    {"directory":"claude-native", "app_type":"claude"},
+                ])
+                .to_string(),
+            )
+            .unwrap();
+        }
+        let count = migrate_skills_to_ssot(&db).unwrap();
+        assert_eq!(count, 2);
+        let installed = db.get_all_installed_skills().unwrap();
+        assert_eq!(installed.len(), 2);
+        assert!(installed
+            .values()
+            .any(|skill| skill.directory == "claude-native" && skill.apps.claude));
+        assert!(installed
+            .values()
+            .any(|skill| skill.directory == "dsh-native" && skill.apps.dsh));
+        let ssot = SkillService::get_ssot_dir().unwrap();
+        assert!(ssot.join("claude-native/SKILL.md").is_file());
+        assert_eq!(
+            fs::read(ssot.join("dsh-native/SKILL.md")).unwrap(),
+            manifest
+        );
+        assert_eq!(
+            fs::read(ssot.join("dsh-native/payload.bin")).unwrap(),
+            payload
+        );
+        assert_eq!(fs::read(native.join("SKILL.md")).unwrap(), manifest);
+        assert_eq!(fs::read(native.join("payload.bin")).unwrap(), payload);
+    }
+}
+
 /// 没开开发者模式时 `create_symlink` 退回目录联接；检测、校验和删除都按 std 把 junction
 /// 当符号链接的语义写，这里直接建一个 junction 锁住这些前提。
 #[cfg(windows)]

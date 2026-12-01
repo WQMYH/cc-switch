@@ -977,8 +977,7 @@ describe("UnifiedSkillsPanel", () => {
 
   it("imports with apps chosen from where each Skill was found", async () => {
     m.installed = [makeSkill()];
-    m.visibleApps = ["claude", "codex", "grokbuild", "zcode", "pi"];
-
+    m.visibleApps = ["claude", "codex", "grokbuild", "zcode", "pi", "dsh"];
     m.importSkills.mockResolvedValueOnce([makeSkill({ id: "shared" })]);
     renderPanel();
     await userEvent.click(
@@ -993,6 +992,9 @@ describe("UnifiedSkillsPanel", () => {
     // 手动加勾的应用也要带进去（ZCode 曾被漏写，勾了不生效）
     await userEvent.click(
       within(dialog).getByRole("checkbox", { name: "ZCode" }),
+    );
+    await userEvent.click(
+      within(dialog).getByRole("checkbox", { name: "DeepSeek Harness" }),
     );
     await userEvent.click(
       within(dialog).getByRole("button", { name: "skillsPage.import.submit" }),
@@ -1013,7 +1015,7 @@ describe("UnifiedSkillsPanel", () => {
           mcode: false,
           kimi: false,
           codebuddy: false,
-          dsh: false,
+          dsh: true,
           workbuddy: false,
           agy: false,
           copilot: false,

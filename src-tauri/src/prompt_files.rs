@@ -112,7 +112,7 @@ mod tests {
 
     #[test]
     fn display_path_shortens_the_home_prefix_only() {
-        let home = Path::new("/Users/me");
+        let home = Path::new("/Users/test");
         let sep = std::path::MAIN_SEPARATOR;
         assert_eq!(
             display_path_with_home(&home.join(".hermes").join("SOUL.md"), home),
@@ -123,10 +123,10 @@ mod tests {
             display_path_with_home(Path::new("/opt/hermes/SOUL.md"), home),
             "/opt/hermes/SOUL.md"
         );
-        // 只认整段目录前缀，不把 /Users/meow 当成 /Users/me 下面
+        // 只认整段目录前缀，不把 /Users/tester 当成 /Users/test 下面
         assert_eq!(
-            display_path_with_home(Path::new("/Users/meow/SOUL.md"), home),
-            "/Users/meow/SOUL.md"
+            display_path_with_home(Path::new("/Users/tester/SOUL.md"), home),
+            "/Users/tester/SOUL.md"
         );
     }
 

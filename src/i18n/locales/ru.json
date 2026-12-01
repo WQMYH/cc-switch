@@ -310,7 +310,8 @@
     "formSubtitleStack": "{{app}} (режим агрегации)",
     "editCurrentNoticeFile": "Это используемый провайдер. При сохранении изменения записываются в",
     "editCurrentNoticeFileEnd": " сразу; следующий запрос уже использует их.",
-    "editCurrentNotice": "Это используемый провайдер. Сохранение вступает в силу сразу: следующий запрос использует новые настройки."
+    "editCurrentNotice": "Это используемый провайдер. Сохранение вступает в силу сразу: следующий запрос использует новые настройки.",
+    "nativeAccountManaged": "Обнаружены локальные настройки подключения. Входом, переключением учётных записей и редактированием управляет {{app}}."
   },
   "claudeCode": {
     "needsRouting": "Требуется маршрутизация"
@@ -620,7 +621,7 @@
     "backupId": "ID резервной копии",
     "backupManager": {
       "title": "Резервные копии базы данных",
-      "description": "Автоматические снимки базы данных для восстановления предыдущего состояния",
+      "description": "CC Switch хранит только последнюю созданную им резервную копию базы данных. При автоматической очистке переименованные и нераспознанные файлы сохраняются.",
       "empty": "Резервных копий пока нет",
       "restore": "Восстановить",
       "restoring": "Восстановление...",
@@ -629,8 +630,8 @@
       "restoreSuccess": "Восстановление выполнено успешно! Защитная копия создана",
       "restoreFailed": "Не удалось восстановить",
       "safetyBackupId": "ID защитной копии",
-      "intervalLabel": "Интервал автокопирования",
-      "retainLabel": "Срок хранения копий",
+      "intervalLabel": "Интервал автоматического копирования базы данных",
+      "retainLabel": "Число резервных копий настроек Hermes и OpenClaw",
       "maxTotalLabel": "Лимит размера копий",
       "maxTotalUnlimited": "Без лимита",
       "maxTotalHint": "По умолчанию отключено. Если лимит задан, самые старые копии удаляются, когда папка резервных копий превышает этот размер. Самая новая копия и копии, используемые при восстановлении, всегда сохраняются, поэтому папка может остаться больше лимита, если одна копия крупнее. Применяется при следующем копировании или ежедневном обслуживании.",
@@ -1239,6 +1240,69 @@
         "invalidResponse": "Сервис вернул неверные данные",
         "unavailable": "Сервис не смог предоставить данные"
       }
+    },
+    "zcodeConfigDir": "Каталог конфигурации ZCode",
+    "zcodeConfigDirDescription": "Задаёт каталог конфигурации ZCode. Путь по умолчанию — ~/.zcode.",
+    "detectConfigDirectories": "Найти каталоги",
+    "currentConfigDirectory": "Каталог, который сейчас использует CC Switch",
+    "configDirectorySourceCurrent": "Текущая настройка",
+    "configDirectorySourceDefault": "Путь по умолчанию",
+    "configDirectorySourceProcess": "Переменная окружения процесса {{name}}",
+    "configDirectorySourceUser": "Переменная окружения пользователя {{name}}",
+    "configDirectorySourceSystem": "Системная переменная окружения {{name}}",
+    "adoptConfigDirectory": "Использовать этот каталог",
+    "detectedDirectorySaveHint": "Выберите каталог и сохраните изменения.",
+    "configDirectoryMissing": "Каталог отсутствует или его доступность не удалось проверить",
+    "noConfigDirectoriesDetected": "Подходящие каталоги не найдены",
+    "configDirectoryDetectionFailed": "Не удалось найти каталоги. Повторите попытку.",
+    "qoderGateway": {
+      "credential": "Credential source",
+      "apiKeySource": "Explicit API key",
+      "unavailableAccount": "Unavailable CC Codex account",
+      "refreshAccounts": "Refresh CC Codex accounts",
+      "planRequirements": "Use the explicitly selected CC Codex account. Responses only, full input history, store=false, stream=true; never fall back to another account.",
+      "loadModels": "Load this account's models",
+      "availableModels": "Available account models",
+      "scope": "Third-party model access through an isolated Qoder gateway. Does not change Qoder login, Codex defaults or native configuration. Match Qoder's API type to the provider below.",
+      "selected": "Selected",
+      "select": "Select provider",
+      "edit": "Edit provider",
+      "remove": "Remove provider",
+      "name": "Provider name",
+      "baseUrl": "Upstream Base URL",
+      "apiKey": "Upstream API key (blank keeps the existing key when editing)",
+      "format": "Provider API",
+      "models": "Model IDs (one per line)",
+      "save": "Save gateway provider",
+      "cancel": "Cancel edit",
+      "start": "Start gateway and show connection",
+      "setup": "In Qoder's custom models, use this Base URL and local gateway key, the selected API type, and a listed Model ID. Upstream credentials stay in CC Switch.",
+      "localUrl": "Local gateway Base URL",
+      "localKey": "Local gateway key"
+    },
+    "qoderAuth": {
+      "scope": "Manage explicit authorization profiles. Selection does not switch the desktop account. Official CLI login/logout remains separate; unlinking here does not revoke credentials.",
+      "selected": "Selected profile",
+      "unverified": "Account not verified",
+      "lastVerified": "Last verified",
+      "verify": "Verify account (no inference)",
+      "openCli": "Open official account CLI",
+      "cliRequested": "Account terminal launch requested. Complete /login, /status or /logout there, then verify this profile. This does not confirm login or switch the desktop account.",
+      "select": "Select profile",
+      "edit": "Edit / rebind",
+      "unlink": "Unlink profile",
+      "deselect": "Clear profile selection",
+      "add": "Add authorization profile",
+      "label": "Profile name",
+      "cliPath": "Qoder CN CLI (automatically detected; override only if needed)",
+      "nodePath": "Node executable (optional; otherwise resolved from PATH)",
+      "source": "Authorization source",
+      "pat": "Official PAT environment reference",
+      "native": "Explicit native CLI login directory",
+      "env": "Environment variable name (not the token)",
+      "configDir": "Native CLI configuration directory (absolute path)",
+      "save": "Save profile reference",
+      "cancel": "Cancel"
     }
   },
   "apps": {
@@ -1485,7 +1549,8 @@
     }
   },
   "appSwitcher": {
-    "more": "Ещё приложения"
+    "more": "Ещё приложения",
+    "zcode": "ZCode"
   },
   "grokBuild": {
     "apiBackend": "API-бэкенд",
@@ -2049,7 +2114,9 @@
     "reasoningEffortOff": "Не отправлять",
     "reasoningEffortPassthrough": "Отправлять как есть",
     "directModeFormatInUse": "Эта карточка используется в режиме прямого подключения: если сохранить её с этим форматом, запросы будут завершаться ошибкой. Сначала переключитесь на маршрутизацию или агрегацию.",
-    "directModeFormatSwitch": "Этот формат не работает в режиме прямого подключения; чтобы использовать эту карточку, переключитесь на маршрутизацию или агрегацию."
+    "directModeFormatSwitch": "Этот формат не работает в режиме прямого подключения; чтобы использовать эту карточку, переключитесь на маршрутизацию или агрегацию.",
+    "nativeDefaultModelHint": "Модель по умолчанию для новых сеансов {{client}}. Выберите модель, которую поддерживает этот провайдер или управляемая учётная запись.",
+    "nativeManagedAccountRequired": "Сначала выберите существующую учётную запись Codex, управляемую CC Switch."
   },
   "copilot": {
     "autoModelName": "GitHub Copilot Auto",
@@ -2531,7 +2598,8 @@
       "grokbuild": "Grok Build",
       "pi": "Pi",
       "mcode": "MiniMax Code",
-      "label": "Фильтр по приложению"
+      "label": "Фильтр по приложению",
+      "zcode": "ZCode"
     },
     "rawInputLabel": "Исходные",
     "sessionSync": {
@@ -3022,7 +3090,8 @@
         "opencode": "OpenCode",
         "openclaw": "OpenClaw",
         "hermes": "Hermes",
-        "mcode": "MiniMax Code"
+        "mcode": "MiniMax Code",
+        "zcode": "ZCode"
       }
     },
     "userLevelPath": "Путь к пользовательской конфигурации MCP",
@@ -4497,8 +4566,10 @@
       "mcode": "Устанавливается официальным скриптом, при неудаче — через npm",
       "agy": "Устанавливается официальным скриптом",
       "omp": "Устанавливается официальным скриптом",
-      "copilot": "Устанавливается через npm"
-    }
+      "copilot": "Устанавливается через npm",
+      "zcode": "Настольное приложение. Обновляется внутри ZCode."
+    },
+    "downloadFromSite": "Скачать с сайта"
   },
   "appPage": {
     "moreActions": "Другие действия для {{name}}",
@@ -5601,7 +5672,26 @@
       "editDisabled": "DeepSeek Harness сам предоставляет модели этого аккаунта; редактировать здесь нечего.",
       "managedHint": "Этот аккаунт управляется в разделе «Аккаунты»; карточка исчезнет после выхода."
     },
-    "deleteSessionHint": "Удалите эту сессию в DeepSeek Harness, чтобы её история оставалась согласованной."
+    "deleteSessionHint": "Удалите эту сессию в DeepSeek Harness, чтобы её история оставалась согласованной.",
+    "codexOAuth": {
+      "presetName": "Подключённая учётная запись ChatGPT",
+      "description": "Выберите учётную запись, в которую вы уже вошли в CC Switch. Сохраните провайдера, затем включите маршрут DSH.",
+      "notEnabled": "Не включено",
+      "routeActive": "Маршрут DSH включён",
+      "routeInactive": "Маршрут DSH остановлен. Включите его снова.",
+      "routeStatusUnavailable": "Состояние маршрута недоступно",
+      "activate": "Включить маршрут DSH",
+      "retryActivation": "Повторить включение маршрута DSH",
+      "accountRequired": "Выберите учётную запись ChatGPT, в которую выполнен вход",
+      "activationFailed": "Не удалось включить маршрут DSH",
+      "modelRequired": "Добавьте или выберите хотя бы одну модель.",
+      "modelInvalid": "Проверьте идентификаторы моделей, настройки рассуждений и ограничения объёма.",
+      "nonLoopback": "Укажите для прокси CC Switch локальный адрес, например 127.0.0.1 или ::1, и повторите попытку.",
+      "configConflict": "В DSH уже есть провайдер с таким идентификатором. Укажите другой идентификатор или устраните конфликт в DSH.",
+      "proxyUnavailable": "Прокси CC Switch недоступен. Проверьте настройки прокси и повторите попытку.",
+      "activationHint": "Проверьте выбранную учётную запись ChatGPT и настройки DSH, затем повторите попытку.",
+      "saveFailed": "Не удалось сохранить провайдера. Проверьте его идентификатор, выбранную учётную запись и модели, затем повторите попытку."
+    }
   },
   "autoUpdate": {
     "toggle": "Автоматически загружать обновления",
@@ -5651,7 +5741,16 @@
     "providerNameHint": "Имя, которое показывается в ZCode",
     "providerNamePlaceholder": "Мой провайдер",
     "toggleModelDetails": "Показать или скрыть подробности модели",
-    "activationHint": "В ZCode все провайдеры подключены одновременно: при сохранении этот провайдер добавляется в список ZCode, а чтобы он начал работать, переключитесь на него в выборе провайдера в самом ZCode."
+    "activationHint": "В ZCode все провайдеры подключены одновременно: при сохранении этот провайдер добавляется в список ZCode, а чтобы он начал работать, переключитесь на него в выборе провайдера в самом ZCode.",
+    "addExtraOption": "Добавить",
+    "extraOptionKey": "Ключ",
+    "extraOptionKeyPlaceholder": "timeout",
+    "extraOptionValue": "Значение",
+    "extraOptionValuePlaceholder": "600000",
+    "extraOptions": "Дополнительные параметры",
+    "extraOptionsHint": "Настройте дополнительные параметры провайдера. Значения автоматически преобразуются в подходящий тип, например числовой или логический.",
+    "modelName": "Отображаемое имя",
+    "noExtraOptions": "Дополнительные параметры не настроены"
   },
   "agy": {
     "official": {
