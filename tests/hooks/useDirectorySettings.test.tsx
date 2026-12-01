@@ -4,27 +4,22 @@ import { useDirectorySettings } from "@/hooks/useDirectorySettings";
 import type { SettingsFormState } from "@/hooks/useSettingsForm";
 
 const getAppConfigDirOverrideMock = vi.hoisted(() => vi.fn());
+const getDefaultAppConfigDirMock = vi.hoisted(() => vi.fn());
 const getConfigDirMock = vi.hoisted(() => vi.fn());
+const getDefaultConfigDirMock = vi.hoisted(() => vi.fn());
 const selectConfigDirectoryMock = vi.hoisted(() => vi.fn());
 const setAppConfigDirOverrideMock = vi.hoisted(() => vi.fn());
-const homeDirMock = vi.hoisted(() => vi.fn<() => Promise<string>>());
-const joinMock = vi.hoisted(() =>
-  vi.fn(async (...segments: string[]) => segments.join("/")),
-);
 const toastErrorMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/api", () => ({
   settingsApi: {
     getAppConfigDirOverride: getAppConfigDirOverrideMock,
+    getDefaultAppConfigDir: getDefaultAppConfigDirMock,
     getConfigDir: getConfigDirMock,
+    getDefaultConfigDir: getDefaultConfigDirMock,
     selectConfigDirectory: selectConfigDirectoryMock,
     setAppConfigDirOverride: setAppConfigDirOverrideMock,
   },
-}));
-
-vi.mock("@tauri-apps/api/path", () => ({
-  homeDir: homeDirMock,
-  join: joinMock,
 }));
 
 vi.mock("sonner", () => ({
@@ -59,12 +54,11 @@ describe("useDirectorySettings", () => {
   beforeEach(() => {
     vi.clearAllMocks();
 
-    homeDirMock.mockResolvedValue("/home/mock");
-    joinMock.mockImplementation(async (...segments: string[]) =>
-      segments.join("/"),
-    );
-
     getAppConfigDirOverrideMock.mockResolvedValue(null);
+    getDefaultAppConfigDirMock.mockResolvedValue("D:/CCSwitch/data");
+    getDefaultConfigDirMock.mockImplementation(
+      async (app: string) => `D:/automatic/${app}`,
+    );
     getConfigDirMock.mockImplementation(async (app: string) => {
       if (app === "claude") return "/remote/claude";
       if (app === "codex") return "/remote/codex";
@@ -73,6 +67,7 @@ describe("useDirectorySettings", () => {
       if (app === "opencode") return "/remote/opencode";
       if (app === "openclaw") return "/remote/openclaw";
       if (app === "pi") return "/remote/pi";
+      if (app === "zcode") return "/remote/zcode";
       if (app === "omp") return "/remote/omp";
       if (app === "dsh") return "/remote/dsh";
       if (app === "zcode") return "/remote/zcode";
@@ -190,7 +185,7 @@ describe("useDirectorySettings", () => {
         action === "edit"
           ? "/newer/draft"
           : action === "reset"
-            ? "/home/mock/.claude"
+            ? "D:/automatic/claude"
             : "/reset/claude",
       );
     },
@@ -238,9 +233,32 @@ describe("useDirectorySettings", () => {
     getConfigDirMock.mockClear();
     await act(() => result.current.resetDirectory("claude"));
     rerender({ settings: { ...initialSettings, claudeConfigDir: undefined } });
-    expect(result.current.resolvedDirs.claude).toBe("/home/mock/.claude");
+    expect(result.current.resolvedDirs.claude).toBe("D:/automatic/claude");
     expect(getConfigDirMock).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["hermes", "hermesConfigDir"],
+    ["pi", "piConfigDir"],
+    ["omp", "ompConfigDir"],
+  ] as const)(
+    "keeps an explicit %s choice distinct from resetting to its backend default",
+    async (app, field) => {
+      const { result } = renderHook(() =>
+        useDirectorySettings({ settings: createSettings(), onUpdateSettings }),
+      );
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      const automaticDirectory = `D:/automatic/${app}`;
+
+      act(() => result.current.updateDirectory(app, automaticDirectory));
+      expect(onUpdateSettings).toHaveBeenLastCalledWith({
+        [field]: automaticDirectory,
+      });
+      await act(() => result.current.resetDirectory(app));
+      expect(onUpdateSettings).toHaveBeenLastCalledWith({ [field]: undefined });
+      expect(result.current.resolvedDirs[app]).toBe(automaticDirectory);
+    },
+  );
 
   it("updates claude directory when browsing succeeds", async () => {
     selectConfigDirectoryMock.mockResolvedValue("/picked/claude");
@@ -348,24 +366,23 @@ describe("useDirectorySettings", () => {
     });
 
     expect(result.current.appConfigDir).toBe("/new/app");
-    expect(selectConfigDirectoryMock).toHaveBeenCalledWith(
-      "/home/mock/.cc-switch",
-    );
+    expect(selectConfigDirectoryMock).toHaveBeenCalledWith("D:/CCSwitch/data");
   });
 
   it.each([
-    ["claude", "claudeConfigDir", "/home/mock/.claude"],
-    ["codex", "codexConfigDir", "/home/mock/.codex"],
-    ["gemini", "geminiConfigDir", "/home/mock/.gemini"],
-    ["grokbuild", "grokConfigDir", "/home/mock/.grok"],
-    ["opencode", "opencodeConfigDir", "/home/mock/.config/opencode"],
-    ["openclaw", "openclawConfigDir", "/home/mock/.openclaw"],
-    ["hermes", "hermesConfigDir", "/home/mock/.hermes"],
-    ["pi", "piConfigDir", "/home/mock/.pi/agent"],
-    ["omp", "ompConfigDir", "/home/mock/.omp/agent"],
-    ["dsh", "dshConfigDir", "/home/mock/.dsh"],
+    ["claude", "claudeConfigDir", "D:/automatic/claude"],
+    ["codex", "codexConfigDir", "D:/automatic/codex"],
+    ["gemini", "geminiConfigDir", "D:/automatic/gemini"],
+    ["grokbuild", "grokConfigDir", "D:/automatic/grokbuild"],
+    ["opencode", "opencodeConfigDir", "D:/automatic/opencode"],
+    ["openclaw", "openclawConfigDir", "D:/automatic/openclaw"],
+    ["hermes", "hermesConfigDir", "D:/automatic/hermes"],
+    ["pi", "piConfigDir", "D:/automatic/pi"],
+    ["zcode", "zcodeConfigDir", "D:/automatic/zcode"],
+    ["omp", "ompConfigDir", "D:/automatic/omp"],
+    ["dsh", "dshConfigDir", "D:/automatic/dsh"],
   ] as const)(
-    "resets the %s directory to its default under home",
+    "resets the %s directory to its backend-detected default",
     async (app, field, expected) => {
       const { result } = renderHook(() =>
         useDirectorySettings({
@@ -384,7 +401,7 @@ describe("useDirectorySettings", () => {
     },
   );
 
-  it("resets the app config directory to its default under home", async () => {
+  it("resets the app config directory to its backend-detected default", async () => {
     const { result } = renderHook(() =>
       useDirectorySettings({ settings: createSettings(), onUpdateSettings }),
     );
@@ -394,7 +411,7 @@ describe("useDirectorySettings", () => {
       await result.current.resetAppConfigDir();
     });
 
-    expect(result.current.resolvedDirs.appConfig).toBe("/home/mock/.cc-switch");
+    expect(result.current.resolvedDirs.appConfig).toBe("D:/CCSwitch/data");
   });
 
   it("updates openclaw directory when browsing succeeds", async () => {

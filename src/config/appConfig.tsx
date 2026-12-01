@@ -1,7 +1,14 @@
 import React from "react";
 import type { AppId } from "@/lib/api/types";
 import type { VisibleApps } from "@/types";
-import { APP_IDS } from "./appSpecs";
+import {
+  APP_IDS,
+  APP_IDS_WITH,
+  ROUTE_MODE_APP_IDS,
+  appHas,
+  type AppIdWith,
+} from "./appSpecs";
+export { APP_IDS } from "./appSpecs";
 import {
   ClaudeIcon,
   CodexIcon,
@@ -43,6 +50,36 @@ export function orderAppIds(saved: readonly string[] | undefined): AppId[] {
   });
   return ordered;
 }
+
+// Backward-compatible views, all derived from the upstream capability table.
+export type SkillsAppId = AppIdWith<"skills">;
+export type McpAppId = AppIdWith<"mcp">;
+export type ProxyAppId = AppIdWith<"localProxy">;
+export type ModeAppId = AppIdWith<"routeMode">;
+export type StackAppId = AppIdWith<"stack">;
+export type AdditiveAppId = AppIdWith<"additive">;
+export const SKILLS_APP_IDS = APP_IDS_WITH.skills;
+export const MCP_APP_IDS = APP_IDS_WITH.mcp;
+export const PROXY_APP_IDS = APP_IDS_WITH.localProxy;
+export const MODE_APP_IDS = ROUTE_MODE_APP_IDS;
+export const STACK_APP_IDS = APP_IDS_WITH.stack;
+export const ADDITIVE_APP_IDS = APP_IDS_WITH.additive;
+export const PI_FAMILY_APP_IDS = APP_IDS_WITH.piFamily;
+export const EDITOR_VIEW_APP_IDS = APP_IDS_WITH.editorView;
+export const isProxyAppId = (appId: string): appId is ProxyAppId =>
+  appHas(appId, "localProxy");
+export const isModeAppId = (appId: string): appId is ModeAppId =>
+  appHas(appId, "routeMode");
+export const isStackAppId = (appId: string): appId is StackAppId =>
+  appHas(appId, "stack");
+export const isAdditiveAppId = (appId: string): appId is AdditiveAppId =>
+  appHas(appId, "additive");
+export const isMcpAppId = (appId: string): appId is McpAppId =>
+  appHas(appId, "mcp");
+export const isPiFamilyApp = (appId: string): appId is AppIdWith<"piFamily"> =>
+  appHas(appId, "piFamily");
+export const usesEditorView = (appId: AppId): boolean =>
+  appHas(appId, "editorView");
 
 export function usesGeminiStyleForm(appId: string): boolean {
   return appId === "gemini" || appId === "agy";
@@ -186,14 +223,6 @@ export const APP_ICON_MAP: Record<AppId, AppConfig> = {
     badgeClass:
       "bg-blue-500/10 text-blue-700 dark:text-blue-300 hover:bg-blue-500/20 border-0 gap-1.5",
   },
-  zcode: {
-    label: "ZCode",
-    icon: <ProviderIcon icon="zcode" name="ZCode" size={14} />,
-    activeClass:
-      "bg-violet-500/10 ring-1 ring-violet-500/20 hover:bg-violet-500/20 text-violet-600 dark:text-violet-400",
-    badgeClass:
-      "bg-violet-500/10 text-violet-700 dark:text-violet-300 hover:bg-violet-500/20 border-0 gap-1.5",
-  },
   agy: {
     label: "Antigravity",
     icon: (
@@ -208,6 +237,14 @@ export const APP_ICON_MAP: Record<AppId, AppConfig> = {
       "bg-sky-500/10 ring-1 ring-sky-500/20 hover:bg-sky-500/20 text-sky-700 dark:text-sky-300",
     badgeClass:
       "bg-sky-500/10 text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 border-0 gap-1.5",
+  },
+  zcode: {
+    label: "ZCode",
+    icon: <ProviderIcon icon="zcode" name="ZCode" size={14} />,
+    activeClass:
+      "bg-violet-500/10 ring-1 ring-violet-500/20 hover:bg-violet-500/20 text-violet-600 dark:text-violet-400",
+    badgeClass:
+      "bg-violet-500/10 text-violet-700 dark:text-violet-300 hover:bg-violet-500/20 border-0 gap-1.5",
   },
   omp: {
     label: "Oh My Pi",

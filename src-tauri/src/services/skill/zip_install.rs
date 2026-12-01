@@ -17,6 +17,7 @@ impl SkillService {
         zip_path: &Path,
         current_app: &AppType,
     ) -> Result<ZipInstallResult> {
+        Self::ensure_skill_app_supported(current_app)?;
         // 解压到临时目录
         let temp_guard = Self::extract_local_zip(zip_path)?;
         let temp_dir = temp_guard.path();
@@ -166,7 +167,7 @@ impl SkillService {
     /// 磁盘上。守卫交给调用方持有，清理就变成作用域结束时自动发生，不再依赖每条
     /// 出口都记得手写 `remove_dir_all`（实测漏了不止一条）。
     pub(super) fn extract_local_zip(zip_path: &Path) -> Result<tempfile::TempDir> {
-        Self::extract_local_zip_in(zip_path, &std::env::temp_dir())
+        Self::extract_local_zip_in(zip_path, &crate::data_paths::ensure_temp_dir()?)
     }
 
     /// 与 [`Self::extract_local_zip`] 相同，但临时目录的落点由调用方指定。

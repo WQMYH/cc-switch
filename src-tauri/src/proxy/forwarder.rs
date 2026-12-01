@@ -822,7 +822,19 @@ impl RequestForwarder {
             });
         }
         // 获取适配器
-        let adapter = get_adapter(app_type).ok_or_else(|| ForwardError {
+        if *app_type == AppType::Dsh && (providers.len() != 1 || self.routing_state_enabled()) {
+            return Err(ForwardError {
+                error: super::dsh::auth_error(),
+                provider: None,
+                outbound_model: None,
+            });
+        }
+        let adapter_app = if *app_type == AppType::Dsh {
+            &AppType::Codex
+        } else {
+            app_type
+        };
+        let adapter = get_adapter(adapter_app).ok_or_else(|| ForwardError {
             error: ProxyError::ConfigError(format!(
                 "{} does not support proxy routing",
                 app_type.as_str()
@@ -1518,14 +1530,37 @@ impl RequestForwarder {
         } = *attempt;
         *codex_upstream_format_out = None;
         self.set_last_outbound_model(None);
+
+        #[cfg(test)]
+        let dsh_test = extensions.get::<super::dsh::DshForwardTestFixture>();
+        #[cfg(test)]
+        if dsh_test.is_some() && *app_type != AppType::Dsh {
+            return Err(ProxyError::ConfigError(
+                "Unexpected app in DSH forwarding fixture".into(),
+            ));
+        }
         // 使用适配器提取 base_url
-        let mut base_url = adapter.extract_base_url(provider)?;
+        let managed_native_account = if *app_type == AppType::Dsh {
+            Some(
+                super::dsh::bound_account(provider)
+                    .ok_or_else(super::dsh::auth_error)?
+                    .to_owned(),
+            )
+        } else {
+            None
+        };
+        let mut base_url = if managed_native_account.is_some() {
+            super::providers::CHATGPT_CODEX_BASE_URL.into()
+        } else {
+            adapter.extract_base_url(provider)?
+        };
 
         let is_full_url = provider
             .meta
             .as_ref()
             .and_then(|meta| meta.is_full_url)
             .unwrap_or(false)
+            && managed_native_account.is_none()
             && !provider.is_codex_oauth()
             && !provider.is_xai_oauth()
             && !provider.is_github_copilot();
@@ -1539,9 +1574,11 @@ impl RequestForwarder {
         // below must be skipped on the Anthropic path (the marker has to survive to
         // catalog matching and to the transform's own strip+beta detection).
         let mut codex_responses_to_chat = matches!(app_type, AppType::Codex | AppType::GrokBuild)
+            && managed_native_account.is_none()
             && super::providers::should_convert_codex_responses_to_chat(provider, endpoint);
         let mut codex_responses_to_anthropic =
             matches!(app_type, AppType::Codex | AppType::GrokBuild)
+                && managed_native_account.is_none()
                 && super::providers::should_convert_codex_responses_to_anthropic(
                     provider, endpoint,
                 );
@@ -2009,7 +2046,16 @@ impl RequestForwarder {
             let status = self.status.read().await;
             (status.address.clone(), status.port)
         };
-        super::upstream_guard::reject_self_forwarding(&url, &listen_address, listen_port).await?;
+        #[cfg(test)]
+        let dsh_test_url = dsh_test
+            .map(|fixture| fixture.loopback_url(&url))
+            .transpose()?;
+        #[cfg(test)]
+        let request_url = dsh_test_url.as_deref().unwrap_or(&url);
+        #[cfg(not(test))]
+        let request_url = url.as_str();
+        super::upstream_guard::reject_self_forwarding(request_url, &listen_address, listen_port)
+            .await?;
 
         // 记录映射后的出站模型名（此时 mapped_body 已完成接管映射 / [1m] 剥离 /
         // Copilot 归一化）。格式转换后若 body 仍带 model 字段会在下方刷新覆盖；
@@ -2351,6 +2397,10 @@ impl RequestForwarder {
                 privacy_dirty |= apply_local_proxy_body_overrides(&mut filtered_body, overrides);
             }
         }
+        super::providers::transform_responses::normalize_codex_oauth_responses_request(
+            &mut filtered_body,
+            matches!(app_type, AppType::Dsh) && managed_native_account.is_some(),
+        )?;
         // 请求体到这里定稿；之后只读不改（日志哈希、序列化）
         let mut filtered_body = prepare_upstream_request_body(filtered_body);
         if privacy_dirty {
@@ -2387,7 +2437,12 @@ impl RequestForwarder {
         // 获取认证头（提前准备，用于内联替换），同时保留仅用于日志脱敏的
         // 精确认证材料。实际日志永远不输出这些值。
         let mut log_secrets: Vec<String> = Vec::new();
-        let mut auth_headers = if let Some(mut auth) = adapter.extract_auth(provider) {
+        let selected_auth = if managed_native_account.is_some() {
+            Some(AuthInfo::new(String::new(), AuthStrategy::CodexOAuth))
+        } else {
+            adapter.extract_auth(provider)
+        };
+        let mut auth_headers = if let Some(mut auth) = selected_auth {
             // GitHub Copilot 特殊处理：从 CopilotAuthManager 获取真实 token
             if auth.strategy == AuthStrategy::GitHubCopilot {
                 let token = match &auto_route {
@@ -2399,7 +2454,9 @@ impl RequestForwarder {
 
             // Codex OAuth 特殊处理：从 CodexOAuthManager 获取真实 access_token
             if auth.strategy == AuthStrategy::CodexOAuth {
-                let (token, account_id) = self.codex_oauth_access_token(provider).await?;
+                let (token, account_id) = self
+                    .codex_oauth_access_token(provider, app_type, extensions)
+                    .await?;
                 auth = AuthInfo::new(token, AuthStrategy::CodexOAuth);
                 should_send_codex_oauth_session_headers = true;
                 codex_oauth_account_id = account_id;
@@ -2622,10 +2679,9 @@ impl RequestForwarder {
             resolved_claude_api_format.as_deref(),
             is_copilot,
         );
-
         let response = self
             .send_upstream(
-                &url,
+                request_url,
                 &target_for_log,
                 method,
                 ordered_headers,

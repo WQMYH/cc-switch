@@ -52,6 +52,7 @@ export const handlers = [
     success(null),
   ),
   http.post(`${TAURI_ENDPOINT}/list_profiles`, () => success([])),
+  http.post(`${TAURI_ENDPOINT}/list_tool_installations`, () => success([])),
   http.post(`${TAURI_ENDPOINT}/get_providers`, async ({ request }) => {
     const { app } = await withJson<{ app: AppId }>(request);
     return success(getProviders(app));
@@ -314,6 +315,22 @@ export const handlers = [
     success(getAppConfigDirOverride()),
   ),
 
+  http.post(`${TAURI_ENDPOINT}/get_default_app_config_dir`, () =>
+    success("D:/CCSwitch/data"),
+  ),
+
+  http.post(`${TAURI_ENDPOINT}/get_privacy_filter_config`, () =>
+    success({ enabled: false, filterToolResults: false }),
+  ),
+
+  http.post(`${TAURI_ENDPOINT}/get_codex_session_compression`, () =>
+    success(false),
+  ),
+
+  http.post(`${TAURI_ENDPOINT}/get_codex_sessions_disk_usage`, () =>
+    success(0),
+  ),
+
   http.post(
     `${TAURI_ENDPOINT}/apply_claude_plugin_config`,
     async ({ request }) => {
@@ -335,6 +352,36 @@ export const handlers = [
     const { app } = await withJson<{ app: AppId }>(request);
     return success(app === "claude" ? "/default/claude" : "/default/codex");
   }),
+
+  http.post(`${TAURI_ENDPOINT}/get_default_config_dir`, async ({ request }) => {
+    const { app } = await withJson<{ app: AppId }>(request);
+    const folders: Partial<Record<AppId, string>> = {
+      claude: ".claude",
+      codex: ".codex",
+      gemini: ".gemini",
+      grokbuild: ".grok",
+      opencode: ".config/opencode",
+      openclaw: ".openclaw",
+      hermes: ".hermes",
+      pi: ".pi/agent",
+      zcode: ".zcode",
+      omp: ".omp/agent",
+      dsh: ".dsh",
+    };
+    return success(`/home/mock/${folders[app] ?? app}`);
+  }),
+
+  http.post(
+    `${TAURI_ENDPOINT}/detect_config_directories`,
+    async ({ request }) => {
+      const { app } = await withJson<{ app: AppId }>(request);
+      return success({
+        currentDir: `/default/${app}`,
+        defaultDir: `/default/${app}`,
+        candidates: [],
+      });
+    },
+  ),
 
   http.post(`${TAURI_ENDPOINT}/is_portable_mode`, () => success(false)),
 

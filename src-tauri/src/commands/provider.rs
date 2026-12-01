@@ -31,11 +31,23 @@ pub async fn get_providers(
     let app_type = AppType::from_str(&app)?;
     // 启动会话同步也使用同一个数据库连接，等待它的锁不能占住 UI 线程。
     let state = state.inner().clone();
-    Ok(
-        tauri::async_runtime::spawn_blocking(move || ProviderService::list(&state, app_type))
-            .await
-            .map_err(|e| format!("读取供应商列表任务失败: {e}"))??,
-    )
+    tauri::async_runtime::spawn_blocking(move || {
+        if crate::readonly_provider_preview() {
+            let mut providers = state
+                .db
+                .get_all_providers(&app_type)
+                .map_err(|e| e.to_string())?;
+            if app_type == AppType::Dsh {
+                providers.retain(|_, provider| {
+                    crate::services::provider::is_visible_dsh_provider(provider)
+                });
+            }
+            return Ok(providers);
+        }
+        ProviderService::list(&state, app_type).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("读取供应商列表任务失败: {e}"))?
 }
 
 /// 库里读不出来的供应商（只给界面展示、删除）。
@@ -60,11 +72,19 @@ pub async fn get_current_provider(
 ) -> Result<String, String> {
     let app_type = AppType::from_str(&app)?;
     let state = state.inner().clone();
-    Ok(
-        tauri::async_runtime::spawn_blocking(move || ProviderService::current(&state, app_type))
-            .await
-            .map_err(|e| format!("读取当前供应商任务失败: {e}"))??,
-    )
+    tauri::async_runtime::spawn_blocking(move || {
+        if crate::readonly_provider_preview() {
+            if app_type == AppType::Dsh {
+                return Ok(String::new());
+            }
+            return crate::mode::current::stored_direct_pointer(&state.db, &app_type)
+                .map(|id| id.unwrap_or_default())
+                .map_err(|e| e.to_string());
+        }
+        ProviderService::current(&state, app_type).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("读取当前供应商任务失败: {e}"))?
 }
 
 #[tauri::command]
@@ -105,8 +125,22 @@ pub async fn update_provider(
     #[allow(non_snake_case)] originalId: Option<String>,
     #[allow(non_snake_case)] editorSave: Option<EditorSave>,
 ) -> Result<bool, String> {
-    let app_type = AppType::from_str(&app)?;
-    tauri::async_runtime::spawn_blocking(move || {
+    let app_type = AppType::from_str(&app).map_err(|e| e.to_string())?;
+    let dsh_oauth =
+        app_type == AppType::Dsh && crate::services::provider::dsh_oauth::is_managed(&provider);
+    let route_id = originalId.clone().unwrap_or_else(|| provider.id.clone());
+    let proxy = if dsh_oauth {
+        Some(
+            app_handle
+                .try_state::<AppState>()
+                .ok_or_else(|| "应用状态不可用".to_string())?
+                .proxy_service
+                .clone(),
+        )
+    } else {
+        None
+    };
+    let updated = tauri::async_runtime::spawn_blocking(move || {
         let state = app_handle
             .try_state::<AppState>()
             .ok_or_else(|| "应用状态不可用".to_string())?;
@@ -129,7 +163,11 @@ pub async fn update_provider(
         .map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| format!("供应商更新任务执行失败: {e}"))?
+    .map_err(|e| format!("供应商更新任务执行失败: {e}"))??;
+    if let Some(proxy) = proxy {
+        proxy.deactivate_dsh_oauth_route(&route_id).await;
+    }
+    Ok(updated)
 }
 
 /// 供应商编辑器底部 JSON 的显示内容：切到这个供应商之后配置文件会是什么样。
@@ -177,11 +215,20 @@ pub async fn delete_provider(
 ) -> Result<bool, String> {
     let app_type = AppType::from_str(&app)?;
     let state = state.inner().clone();
-    Ok(tauri::async_runtime::spawn_blocking(move || {
-        ProviderService::delete(&state, app_type, &id).map(|_| true)
+    let is_dsh = app_type == AppType::Dsh;
+    let worker_state = state.clone();
+    let worker_id = id.clone();
+    let deleted = tauri::async_runtime::spawn_blocking(move || {
+        ProviderService::delete(&worker_state, app_type, &worker_id)
+            .map(|_| true)
+            .map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| format!("供应商删除任务失败: {e}"))??)
+    .map_err(|e| format!("供应商删除任务失败: {e}"))??;
+    if is_dsh {
+        state.proxy_service.deactivate_dsh_oauth_route(&id).await;
+    }
+    Ok(deleted)
 }
 
 #[tauri::command]
@@ -192,11 +239,33 @@ pub async fn add_provider_to_live_config(
 ) -> Result<bool, String> {
     let app_type = AppType::from_str(&app)?;
     let state = state.inner().clone();
-    Ok(tauri::async_runtime::spawn_blocking(move || {
-        ProviderService::add_to_live_config(&state, app_type, &id).map(|_| true)
+    if app_type == AppType::Dsh {
+        let db = state.db.clone();
+        let lookup_id = id.clone();
+        let provider = tauri::async_runtime::spawn_blocking(move || {
+            db.get_provider_by_id(&lookup_id, &AppType::Dsh)
+        })
+        .await
+        .map_err(|_| "读取 DSH 供应商失败".to_string())?
+        .map_err(|error| error.to_string())?;
+        if provider
+            .as_ref()
+            .is_some_and(crate::services::provider::dsh_oauth::is_managed)
+        {
+            state
+                .proxy_service
+                .activate_dsh_oauth_provider(&state, &id)
+                .await?;
+            return Ok(true);
+        }
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        ProviderService::add_to_live_config(&state, app_type, &id)
+            .map(|_| true)
+            .map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| format!("供应商添加到应用任务失败: {e}"))??)
+    .map_err(|e| format!("供应商添加到应用任务失败: {e}"))?
 }
 
 #[tauri::command]
@@ -207,11 +276,20 @@ pub async fn remove_provider_from_live_config(
 ) -> Result<bool, String> {
     let app_type = AppType::from_str(&app)?;
     let state = state.inner().clone();
-    Ok(tauri::async_runtime::spawn_blocking(move || {
-        ProviderService::remove_from_live_config(&state, app_type, &id).map(|_| true)
+    let is_dsh = app_type == AppType::Dsh;
+    let worker_state = state.clone();
+    let worker_id = id.clone();
+    let removed = tauri::async_runtime::spawn_blocking(move || {
+        ProviderService::remove_from_live_config(&worker_state, app_type, &worker_id)
+            .map(|_| true)
+            .map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| format!("供应商从应用移除任务失败: {e}"))??)
+    .map_err(|e| format!("供应商从应用移除任务失败: {e}"))??;
+    if is_dsh {
+        state.proxy_service.deactivate_dsh_oauth_route(&id).await;
+    }
+    Ok(removed)
 }
 
 fn switch_provider_internal(
@@ -673,6 +751,9 @@ async fn query_provider_usage_inner(
     app_type: AppType,
     provider_id: &str,
 ) -> Result<crate::provider::UsageResult, String> {
+    if crate::readonly_provider_preview() {
+        return Err("READONLY_PREVIEW_NO_SIDE_EFFECTS".into());
+    }
     // 从数据库读取供应商信息，检查特殊模板类型
     let providers = state
         .db

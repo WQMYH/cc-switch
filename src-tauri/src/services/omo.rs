@@ -762,7 +762,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn test_unified_home_candidates_prefers_wsl_side_home() {
-        let os_home = PathBuf::from(r"C:\Users\travis");
+        let os_home = PathBuf::from(r"C:\Users\example");
         let opencode_dir =
             PathBuf::from(r"\\wsl.localhost\Ubuntu-26.04\home\travis\.config\opencode");
 
@@ -780,8 +780,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn test_unified_home_candidates_keeps_os_home_for_local_dirs() {
-        let os_home = PathBuf::from(r"C:\Users\travis");
-        let opencode_dir = PathBuf::from(r"C:\Users\travis\.config\opencode");
+        let os_home = PathBuf::from(r"C:\Users\example");
+        let opencode_dir = PathBuf::from(r"C:\Users\example\.config\opencode");
 
         let candidates = OmoService::unified_home_candidates(&os_home, &opencode_dir);
 

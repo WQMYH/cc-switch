@@ -64,6 +64,13 @@ export const DIRECTORY_APPS = [
     syncsLive: false,
   },
   {
+    app: "zcode",
+    field: "zcodeConfigDir",
+    defaultFolder: ".zcode",
+    placeholderKey: "settings.browsePlaceholderZcode",
+    syncsLive: false,
+  },
+  {
     app: "omp",
     field: "ompConfigDir",
     defaultFolder: ".omp/agent",

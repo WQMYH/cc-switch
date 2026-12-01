@@ -288,6 +288,25 @@ pub fn get_codex_config_dir() -> PathBuf {
     get_home_dir().join(".codex")
 }
 
+/// Resolve the root used to discover Codex sessions and their indexes.
+pub(crate) fn get_codex_session_dir() -> PathBuf {
+    resolve_codex_session_dir(
+        crate::settings::get_override_dir(&crate::app_config::AppType::Codex),
+        crate::config_directory::preferred_codex_home(),
+        || get_home_dir().join(".codex"),
+    )
+}
+
+fn resolve_codex_session_dir(
+    config_override: Option<PathBuf>,
+    codex_home: Option<PathBuf>,
+    fallback: impl FnOnce() -> PathBuf,
+) -> PathBuf {
+    config_override
+        .or_else(|| codex_home.filter(|path| !path.as_os_str().to_string_lossy().trim().is_empty()))
+        .unwrap_or_else(fallback)
+}
+
 /// 获取 Codex auth.json 路径
 pub fn get_codex_auth_path() -> PathBuf {
     get_codex_config_dir().join("auth.json")

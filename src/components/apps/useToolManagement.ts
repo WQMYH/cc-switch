@@ -50,9 +50,10 @@ export const TOOL_NAMES = [
   "hermes",
   "pi",
   "mcode",
-  "kimi",
   "dsh",
+  "kimi",
   "agy",
+  "zcode",
   "omp",
   "copilot",
   "codebuddy",
@@ -63,6 +64,12 @@ export type ToolLifecycleAction = "install" | "update" | "uninstall";
 export function hermesUninstallMayLeaveFiles(plan: ToolUninstallPlan) {
   return isWindows() && plan.tool === "hermes" && !plan.wsl_distro;
 }
+
+/**
+ * 只有桌面分发、没有 CLI 安装包的工具：不提供安装/升级按钮（应用自带更新器），
+ * 未安装时行内给官网下载链接。后端 probe 对它们走专属探测（版本来自安装目录）。
+ */
+export const DESKTOP_ONLY_TOOLS: ReadonlySet<ToolName> = new Set(["zcode"]);
 
 /**
  * npm 全局安装在链接可执行文件时撞到不归它管的同名文件会以 EEXIST 退出（#9173），
@@ -192,6 +199,9 @@ npm i -g @deepseek-ai/dsh@latest --engine-strict
 ${posixScriptInstallCommand("https://code.kimi.com/kimi-code/install.sh")}
 # Antigravity CLI
 ${posixScriptInstallCommand("https://antigravity.google/cli/install.sh")}
+
+# ZCode: desktop app, download from https://zcode.z.ai
+
 # Oh My Pi
 bun install -g @oh-my-pi/pi-coding-agent@latest
 # GitHub Copilot CLI
@@ -223,6 +233,9 @@ npm i -g @deepseek-ai/dsh@latest --engine-strict
 ${KIMI_WINDOWS_INSTALL_COMMAND}
 # Antigravity CLI
 ${AGY_WINDOWS_INSTALL_COMMAND}
+
+# ZCode: desktop app, download from https://zcode.z.ai
+
 # Oh My Pi
 bun install -g @oh-my-pi/pi-coding-agent@latest
 # GitHub Copilot CLI
@@ -244,9 +257,10 @@ export const TOOL_DISPLAY_NAMES: Record<ToolName, string> = {
   hermes: "Hermes",
   pi: "Pi",
   mcode: "MiniMax Code",
-  kimi: "Kimi Code",
   dsh: "DeepSeek Harness",
+  kimi: "Kimi Code",
   agy: "Antigravity CLI",
+  zcode: "ZCode",
   omp: "Oh My Pi",
   copilot: "GitHub Copilot CLI",
   codebuddy: "CodeBuddy",
@@ -268,9 +282,10 @@ export const TOOL_APP_IDS: Record<ToolName, AppId> = {
   hermes: "hermes",
   pi: "pi",
   mcode: "mcode",
-  kimi: "kimi",
   dsh: "dsh",
+  kimi: "kimi",
   agy: "agy",
+  zcode: "zcode",
   omp: "omp",
   copilot: "copilot",
   codebuddy: "codebuddy",

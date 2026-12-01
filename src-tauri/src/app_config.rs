@@ -135,6 +135,19 @@ app_flags!(
     SkillApps
 );
 
+impl SkillApps {
+    /// 将来源标签映射为应用状态，忽略无法识别的标签。
+    pub fn from_labels(labels: &[String]) -> Self {
+        let mut apps = Self::default();
+        for label in labels {
+            if let Ok(app) = label.parse::<AppType>() {
+                apps.set_enabled_for(&app, true);
+            }
+        }
+        apps
+    }
+}
+
 /// 已安装的 Skill（v3.10.0+ 统一结构）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1138,6 +1151,37 @@ mod tests {
     use serial_test::serial;
     use std::env;
     use std::fs;
+
+    #[test]
+    fn source11_dsh_uses_the_shared_application_and_mode_contract() {
+        let app = AppType::from_str("dsh").expect("DSH must be a normal CC application");
+        assert_eq!(app.as_str(), "dsh");
+        assert!(app.spec().additive);
+        assert!(!app.spec().route_mode);
+        assert!(!app.spec().stack);
+        assert!(AppType::from_str("qoder").is_err());
+    }
+
+    #[test]
+    fn shared_app_flags_preserve_zcode_mcp_and_skills() {
+        let mut mcp: McpApps = serde_json::from_value(serde_json::json!({
+            "zcode": true,
+            "dsh": true,
+        }))
+        .unwrap();
+        assert!(mcp.is_enabled_for(&AppType::ZCode));
+        assert!(mcp.is_enabled_for(&AppType::Dsh));
+        assert!(mcp.enabled_apps().contains(&AppType::ZCode));
+        mcp.set_enabled_for(&AppType::ZCode, false);
+        assert!(!mcp.is_enabled_for(&AppType::ZCode));
+        assert!(mcp.is_enabled_for(&AppType::Dsh));
+
+        let skills = SkillApps::from_labels(&["zcode".into(), "dsh".into(), "unknown".into()]);
+        assert!(skills.is_enabled_for(&AppType::ZCode));
+        assert!(skills.is_enabled_for(&AppType::Dsh));
+        assert!(skills.enabled_apps().contains(&AppType::ZCode));
+        assert_eq!(serde_json::to_value(&skills).unwrap()["zcode"], true);
+    }
 
     #[test]
     fn app_type_parses_claude_desktop_aliases() {

@@ -1119,13 +1119,8 @@ fn write_direct_for_exit(
 
 /// 没有应用在代理模式（含 Claude Desktop 的路由模式）时，停掉代理服务。
 async fn stop_server_if_unused(state: &AppState) {
-    if current::any_proxy() {
-        return;
-    }
-    if state.proxy_service.is_running().await {
-        if let Err(error) = state.proxy_service.stop().await {
-            log::warn!("停止代理服务失败: {error}");
-        }
+    if let Err(error) = state.proxy_service.stop_if_unused().await {
+        log::warn!("停止代理服务失败: {error}");
     }
 }
 
@@ -2039,8 +2034,7 @@ async fn drain_legacy_backup(state: &AppState, app: &AppType) -> bool {
             return false;
         }
     };
-    let dir = crate::config::get_home_dir()
-        .join(".cc-switch")
+    let dir = crate::data_paths::device_dir()
         .join("backups")
         .join("proxy-live-backup");
     let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ");

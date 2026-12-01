@@ -56,20 +56,48 @@ impl RequestForwarder {
     }
 
     /// Live access token for the ChatGPT account bound in `provider.meta`
-    /// (the default account when none is bound), plus the upstream workspace
-    /// ID that goes into `chatgpt-account-id`.
+    /// plus the upstream workspace ID that goes into `chatgpt-account-id`.
+    /// DSH requires its binding and only uses CC Switch's managed credentials.
     pub(super) async fn codex_oauth_access_token(
         &self,
         provider: &Provider,
+        app_type: &AppType,
+        _extensions: &Extensions,
     ) -> Result<(String, Option<String>), ProxyError> {
-        let Some(app_handle) = &self.app_handle else {
-            log::error!("[CodexOAuth] AppHandle 不可用");
+        let dsh = *app_type == AppType::Dsh;
+        let codex_state = self
+            .app_handle
+            .as_ref()
+            .and_then(|handle| handle.try_state::<CodexOAuthState>());
+        let codex_auth = codex_state.as_ref().map(|state| &state.0);
+        #[cfg(test)]
+        let codex_auth = _extensions
+            .get::<crate::proxy::dsh::DshForwardTestFixture>()
+            .map(|fixture| &fixture.manager)
+            .or(codex_auth);
+        let Some(codex_auth) = codex_auth else {
+            if dsh {
+                return Err(crate::proxy::dsh::auth_error());
+            }
+            log::error!("[CodexOAuth] OAuth manager unavailable");
             return Err(ProxyError::AuthError(
-                "Codex OAuth 认证不可用（无 AppHandle）".to_string(),
+                "Codex OAuth manager is unavailable".into(),
             ));
         };
-        let codex_state = app_handle.state::<CodexOAuthState>();
-        let codex_auth = &codex_state.0;
+
+        if dsh {
+            let account_id = crate::proxy::dsh::bound_account(provider)
+                .ok_or_else(crate::proxy::dsh::auth_error)?;
+            let token = codex_auth
+                .get_valid_token_for_managed_account(account_id)
+                .await
+                .map_err(|_| crate::proxy::dsh::auth_error())?;
+            let workspace_id = codex_auth
+                .chatgpt_account_id_for_account(account_id)
+                .await
+                .map_err(|_| crate::proxy::dsh::auth_error())?;
+            return Ok((token, Some(workspace_id)));
+        }
 
         // 从 provider.meta 获取关联的 ChatGPT 账号 ID
         let account_id = provider

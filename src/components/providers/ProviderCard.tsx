@@ -1,13 +1,15 @@
 import { useMemo, useState, useEffect } from "react";
 import { GripVertical, ChevronDown, ChevronUp } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { QueryKey } from "@tanstack/react-query";
+import { useQuery, type QueryKey } from "@tanstack/react-query";
 import type {
   DraggableAttributes,
   DraggableSyntheticListeners,
 } from "@dnd-kit/core";
 import type { Provider } from "@/types";
 import type { AppId } from "@/lib/api";
+import { authApi } from "@/lib/api";
+import { providersApi } from "@/lib/api/providers";
 import { cn } from "@/lib/utils";
 import { ProviderIconBox } from "@/components/ProviderIconBox";
 import { HoverTip } from "@/components/ui/hover-tip";
@@ -86,6 +88,10 @@ interface ProviderCardProps {
   presentation: CardPresentation;
   /** 用来决定官方订阅 / OAuth 额度是否自动查询 */
   isCurrent: boolean;
+  dshOAuthRoute?: {
+    activating: boolean;
+    onActivate: () => void;
+  };
   onEdit: (provider: Provider) => void;
   onDelete: (provider: Provider) => void;
   onConfigureUsage: (provider: Provider) => void;
@@ -214,8 +220,9 @@ const extractApiUrl = (provider: Provider, fallbackText: string) => {
 export function ProviderCard({
   provider,
   appId,
-  presentation,
+  presentation: defaultPresentation,
   isCurrent,
+  dshOAuthRoute,
   onEdit,
   onDelete,
   onConfigureUsage,
@@ -227,16 +234,102 @@ export function ProviderCard({
   dragHandleProps,
 }: ProviderCardProps) {
   const { t } = useTranslation();
-  const codexOfficialIdentity = resolveCodexOfficialIdentity(appId, provider);
+  const codexOfficialIdentity = dshOAuthRoute
+    ? "managed_account"
+    : resolveCodexOfficialIdentity(appId, provider);
   const isBoundCodexOfficial = codexOfficialIdentity === "managed_account";
-  const isCodexOauth =
+  const isCodexOauthProvider =
     appId === "codex"
       ? isBoundCodexOfficial
-      : provider.meta?.providerType === PROVIDER_TYPES.CODEX_OAUTH;
+      : Boolean(dshOAuthRoute) ||
+        provider.meta?.providerType === PROVIDER_TYPES.CODEX_OAUTH;
   const managedCodexAccountId = resolveManagedAccountId(
     provider.meta,
     "codex_oauth",
   )?.trim();
+  const {
+    data: codexAuthStatus,
+    isSuccess: isCodexAuthStatusSuccess,
+    isError: isCodexAuthStatusError,
+  } = useQuery({
+    queryKey: ["managed-auth-status", "codex_oauth"],
+    queryFn: () => authApi.authGetStatus("codex_oauth"),
+    enabled: dshOAuthRoute
+      ? Boolean(managedCodexAccountId)
+      : isCodexOauthProvider,
+    staleTime: 30_000,
+  });
+  const accountId = dshOAuthRoute
+    ? managedCodexAccountId
+    : (managedCodexAccountId ?? codexAuthStatus?.default_account_id);
+  const managedCodexAccount = codexAuthStatus?.accounts.find(
+    (account) => account.id === accountId,
+  );
+  const dshConfigured =
+    Boolean(dshOAuthRoute) && provider.meta?.liveConfigManaged === true;
+  const dshRouteStatus = useQuery({
+    queryKey: ["dsh-oauth-route-status", provider.id, managedCodexAccountId],
+    queryFn: () => providersApi.getDshOAuthRouteStatus(provider.id),
+    enabled: dshConfigured,
+    refetchInterval: 5_000,
+    retry: false,
+  });
+  const dshAccountReady =
+    provider.meta?.providerType === PROVIDER_TYPES.CODEX_OAUTH &&
+    isCodexAuthStatusSuccess &&
+    codexAuthStatus.authenticated &&
+    Boolean(managedCodexAccount && !managedCodexAccount.reauth_required);
+  const dshRouteActive =
+    dshConfigured &&
+    dshAccountReady &&
+    dshRouteStatus.isSuccess &&
+    dshRouteStatus.data.active;
+  const isCodexOauth = dshOAuthRoute ? dshRouteActive : isCodexOauthProvider;
+  let dshRouteStatusLabel = "dsh.codexOAuth.notEnabled";
+  if (dshConfigured) {
+    if (dshRouteStatus.isError) {
+      dshRouteStatusLabel = "dsh.codexOAuth.routeStatusUnavailable";
+    } else if (dshRouteStatus.isPending) {
+      dshRouteStatusLabel = "common.loading";
+    } else if (!dshRouteStatus.data?.active) {
+      dshRouteStatusLabel = "dsh.codexOAuth.routeInactive";
+    } else if (isCodexAuthStatusError) {
+      dshRouteStatusLabel = "codex.accountStatusUnavailable";
+    } else if (!isCodexAuthStatusSuccess && managedCodexAccountId) {
+      dshRouteStatusLabel = "common.loading";
+    } else {
+      dshRouteStatusLabel = dshAccountReady
+        ? "dsh.codexOAuth.routeActive"
+        : "managedAuth.selectedAccountNeedsReauth";
+    }
+  }
+  const presentation: CardPresentation = dshOAuthRoute
+    ? {
+        ...defaultPresentation,
+        status: {
+          label: t(dshRouteStatusLabel),
+          dot: dshRouteActive ? "route" : "muted",
+        },
+        buttons: dshRouteActive
+          ? defaultPresentation.buttons
+          : [
+              {
+                key: "activate-dsh-oauth",
+                label: t(
+                  dshConfigured
+                    ? "dsh.codexOAuth.retryActivation"
+                    : "dsh.codexOAuth.activate",
+                ),
+                onClick: dshOAuthRoute.onActivate,
+                disabledReason: dshOAuthRoute.activating
+                  ? t("common.loading")
+                  : !dshAccountReady
+                    ? t("dsh.codexOAuth.accountRequired")
+                    : undefined,
+              },
+            ],
+      }
+    : defaultPresentation;
   // CodeBuddy 官方登录卡：第二行写绑定的账号，右侧写这个号的套餐积分
   const isCodebuddyOfficial =
     appId === "codebuddy" && provider.category === "official";
@@ -586,7 +679,7 @@ export function ProviderCard({
               </span>
               {planSuffix()}
             </div>
-          ) : isCodexOauth ? (
+          ) : isCodexOauthProvider ? (
             <CodexOauthAccountLine
               provider={provider}
               accountId={managedCodexAccountId}

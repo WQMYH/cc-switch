@@ -20,6 +20,20 @@ impl Database {
         Self::create_tables_on_conn(&conn)
     }
 
+    /// Keep startup compatibility changes and schema migration in one outer
+    /// transaction, so a failed migration also rolls back earlier DDL.
+    pub(crate) fn initialize_schema(&self) -> Result<(), AppError> {
+        let conn = lock_conn!(self.conn);
+        Self::initialize_schema_on_conn(&conn)
+    }
+
+    fn initialize_schema_on_conn(conn: &Connection) -> Result<(), AppError> {
+        Self::in_savepoint(conn, "startup_schema", || {
+            Self::create_tables_on_conn(conn)?;
+            Self::apply_schema_migrations_on_conn(conn)
+        })
+    }
+
     /// 在指定连接上创建表（供迁移和测试使用）
     pub(crate) fn create_tables_on_conn(conn: &Connection) -> Result<(), AppError> {
         Self::in_savepoint(conn, "create_tables", || {
@@ -193,7 +207,7 @@ impl Database {
         //
         // 兼容旧数据库：
         // - 老版本 proxy_config 是单例表（没有 app_type 列），此时不能执行三行 seed insert；
-        // - 旧表会在 apply_schema_migrations() 中迁移为三行结构后再插入。
+        // - 旧表会在应用 Schema 迁移时转为三行结构后再插入。
         if Self::has_column(conn, "proxy_config", "app_type")? {
             conn.execute(
                 "INSERT OR IGNORE INTO proxy_config (app_type, max_retries,
@@ -497,12 +511,6 @@ impl Database {
         Ok(())
     }
 
-    /// 应用 Schema 迁移
-    pub(crate) fn apply_schema_migrations(&self) -> Result<(), AppError> {
-        let conn = lock_conn!(self.conn);
-        Self::apply_schema_migrations_on_conn(&conn)
-    }
-
     /// 在指定连接上应用 Schema 迁移
     pub(crate) fn apply_schema_migrations_on_conn(conn: &Connection) -> Result<(), AppError> {
         conn.execute("SAVEPOINT schema_migration;", [])
@@ -652,16 +660,7 @@ impl Database {
                         Self::set_user_version(conn, 21)?;
                     }
                     21 => {
-                        for table in ["mcp_servers", "skills"] {
-                            if Self::table_exists(conn, table)? {
-                                Self::add_column_if_missing(
-                                    conn,
-                                    table,
-                                    "enabled_kimi",
-                                    "BOOLEAN NOT NULL DEFAULT 0",
-                                )?;
-                            }
-                        }
+                        Self::migrate_v21_to_v22(conn)?;
                         Self::set_user_version(conn, 22)?;
                     }
                     22 => {
@@ -780,6 +779,8 @@ impl Database {
                 }
                 version = Self::get_user_version(conn)?;
             }
+            // Official Kimi and local ZCode releases both used v22; repair either additive history.
+            Self::migrate_v21_to_v22(conn)?;
             Ok(())
         })();
 
@@ -1840,7 +1841,7 @@ impl Database {
     /// rebuild them with fork-history alignment. Must stay connection-level:
     /// schema migration already owns the Database connection mutex.
     fn migrate_v15_to_v16(conn: &Connection) -> Result<(), AppError> {
-        let codex_dir = crate::codex_config::get_codex_config_dir();
+        let codex_dir = crate::codex_config::get_codex_session_dir();
         crate::services::session_usage_codex::reset_codex_usage_on_conn(conn, &codex_dir)
     }
 
@@ -1878,6 +1879,18 @@ impl Database {
                 "last_tail_fingerprint",
                 "INTEGER",
             )?;
+        }
+        Ok(())
+    }
+
+    /// v21 -> v22: persist the independent Kimi and ZCode enablement flags.
+    fn migrate_v21_to_v22(conn: &Connection) -> Result<(), AppError> {
+        for table in ["skills", "mcp_servers"] {
+            if Self::table_exists(conn, table)? {
+                for column in ["enabled_zcode", "enabled_kimi"] {
+                    Self::add_column_if_missing(conn, table, column, "BOOLEAN NOT NULL DEFAULT 0")?;
+                }
+            }
         }
         Ok(())
     }
@@ -4978,6 +4991,270 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn migration_backup_policy_preserves_only_the_v25_to_v26_exception() {
+        use crate::database::needs_pre_migration_backup;
+
+        assert!(!needs_pre_migration_backup(0, 27));
+        assert!(!needs_pre_migration_backup(25, 26));
+        assert!(needs_pre_migration_backup(25, 27));
+        assert!(needs_pre_migration_backup(26, 27));
+        assert!(!needs_pre_migration_backup(27, 27));
+    }
+
+    #[test]
+    fn v26_skill_host_migration_preserves_existing_flags_and_rows() -> Result<(), AppError> {
+        let conn = Connection::open_in_memory()?;
+        conn.execute_batch(
+            "CREATE TABLE skills (
+                 id TEXT PRIMARY KEY, enabled_zcode BOOLEAN NOT NULL DEFAULT 0,
+                 enabled_dsh BOOLEAN NOT NULL DEFAULT 0,
+                 enabled_workbuddy BOOLEAN NOT NULL DEFAULT 0, marker TEXT NOT NULL
+             );
+             INSERT INTO skills VALUES ('kept-skill', 1, 1, 0, 'keep-me');
+             CREATE TABLE skill_repos (
+                 owner TEXT NOT NULL, name TEXT NOT NULL, branch TEXT NOT NULL DEFAULT 'main',
+                 enabled BOOLEAN NOT NULL DEFAULT 1, PRIMARY KEY (owner, name)
+             );
+             INSERT INTO skill_repos VALUES ('owner', 'repo', 'main', 1);",
+        )?;
+        Database::set_user_version(&conn, 26)?;
+
+        for _ in 0..2 {
+            Database::apply_schema_migrations_on_conn(&conn)?;
+            assert_eq!(Database::get_user_version(&conn)?, SCHEMA_VERSION);
+            let skill: (i64, i64, i64, String, Option<String>) = conn.query_row(
+                "SELECT enabled_zcode, enabled_dsh, enabled_workbuddy, marker, repo_host
+                 FROM skills WHERE id = 'kept-skill'",
+                [],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                },
+            )?;
+            assert_eq!(skill, (1, 1, 0, "keep-me".into(), None));
+            let repo: (String, String, i64) = conn.query_row(
+                "SELECT host, branch, enabled FROM skill_repos WHERE owner = 'owner' AND name = 'repo'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )?;
+            assert_eq!(repo, ("github.com".into(), "main".into(), 1));
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn v25_startup_migrates_to_current_with_a_pre_migration_backup() -> Result<(), AppError> {
+        const FIXTURE_ENV: &str = "CC_SWITCH_TEST_V25_STARTUP_FIXTURE";
+        if let Some(fixture) = std::env::var_os(FIXTURE_ENV).map(std::path::PathBuf::from) {
+            let app_dir = fixture.join(".cc-switch");
+            assert_eq!(crate::config::get_app_config_dir(), app_dir);
+            assert!(SCHEMA_VERSION >= 27);
+            let db = Database::init()?;
+            let conn = lock_conn!(db.conn);
+            assert_eq!(Database::get_user_version(&conn)?, SCHEMA_VERSION);
+            let row = conn.query_row(
+                "SELECT id, name, server_config, enabled_copilot, enabled_workbuddy
+                 FROM mcp_servers",
+                [],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, i32>(3)?,
+                        row.get::<_, i32>(4)?,
+                    ))
+                },
+            )?;
+            assert_eq!(row, ("v25-mcp".into(), "V25 MCP".into(), "{}".into(), 1, 0));
+            let backups: Vec<_> = std::fs::read_dir(app_dir.join("backups"))
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .filter(|path| path.extension().is_some_and(|ext| ext == "db"))
+                .collect();
+            assert_eq!(backups.len(), 1);
+            let backup = Connection::open_with_flags(
+                &backups[0],
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )?;
+            assert_eq!(Database::get_user_version(&backup)?, 25);
+            return Ok(());
+        }
+
+        let fixture = tempfile::tempdir().unwrap();
+        let app_dir = fixture.path().join(".cc-switch");
+        std::fs::create_dir(&app_dir).unwrap();
+        let conn = Connection::open(app_dir.join("cc-switch.db"))?;
+        // Start in INCREMENTAL mode so this test isolates the pre-migration backup.
+        conn.execute_batch("PRAGMA auto_vacuum = INCREMENTAL;")?;
+        Database::create_tables_on_conn(&conn)?;
+        conn.execute_batch(
+            "ALTER TABLE mcp_servers DROP COLUMN enabled_workbuddy;
+             ALTER TABLE skills DROP COLUMN enabled_workbuddy;
+             ALTER TABLE skills DROP COLUMN repo_host;
+             ALTER TABLE skill_repos DROP COLUMN host;
+             INSERT INTO mcp_servers (id, name, server_config, enabled_copilot)
+             VALUES ('v25-mcp', 'V25 MCP', '{}', 1);",
+        )?;
+        Database::set_user_version(&conn, 25)?;
+        drop(conn);
+
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "database::schema::tests::v25_startup_migrates_to_current_with_a_pre_migration_backup",
+                "--nocapture",
+            ])
+            .env(FIXTURE_ENV, fixture.path())
+            .env("CC_SWITCH_TEST_HOME", fixture.path())
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stdout}\n{stderr}");
+        assert!(stdout.contains("1 passed"), "{stdout}");
+        Ok(())
+    }
+
+    #[test]
+    fn v25_startup_failure_rolls_back_earlier_compatibility_changes() -> Result<(), AppError> {
+        use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+        use std::sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc,
+        };
+
+        let conn = Connection::open_in_memory()?;
+        conn.execute_batch(
+            "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
+             INSERT INTO settings VALUES ('current_profile_id', 'saved-profile');
+             CREATE TABLE mcp_servers (
+                 id TEXT PRIMARY KEY, name TEXT NOT NULL, server_config TEXT NOT NULL,
+                 enabled_copilot BOOLEAN NOT NULL DEFAULT 0
+             );
+             CREATE TABLE failover_queue (id TEXT PRIMARY KEY);
+             INSERT INTO failover_queue VALUES ('preserve-me');",
+        )?;
+        Database::set_user_version(&conn, 25)?;
+        let attempted_version = Arc::new(AtomicBool::new(false));
+        let observed = Arc::clone(&attempted_version);
+        conn.authorizer(Some(move |context: AuthContext<'_>| match context.action {
+            AuthAction::Pragma {
+                pragma_name: "user_version",
+                pragma_value: Some("26"),
+            } => {
+                observed.store(true, Ordering::Relaxed);
+                Authorization::Deny
+            }
+            _ => Authorization::Allow,
+        }));
+        let result = Database::initialize_schema_on_conn(&conn);
+        conn.authorizer(None::<fn(AuthContext<'_>) -> Authorization>);
+        assert!(result.is_err());
+        assert!(
+            attempted_version.load(Ordering::Relaxed),
+            "failure must occur after compatibility changes"
+        );
+        assert!(conn.is_autocommit());
+        assert_eq!(Database::get_user_version(&conn)?, 25);
+        let profile: String = conn.query_row(
+            "SELECT value FROM settings WHERE key = 'current_profile_id'",
+            [],
+            |row| row.get(0),
+        )?;
+        let queue: String =
+            conn.query_row("SELECT id FROM failover_queue", [], |row| row.get(0))?;
+        assert_eq!(profile, "saved-profile");
+        assert_eq!(queue, "preserve-me");
+        Ok(())
+    }
+
+    #[test]
+    fn v25_migration_failure_rolls_back_added_columns_and_version() -> Result<(), AppError> {
+        use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+        use std::sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc,
+        };
+
+        let conn = Connection::open_in_memory()?;
+        conn.execute_batch(
+            "CREATE TABLE mcp_servers (id TEXT PRIMARY KEY, enabled_copilot BOOLEAN);
+             INSERT INTO mcp_servers VALUES ('m', 1);
+             CREATE TABLE skills (id TEXT PRIMARY KEY, enabled_zcode BOOLEAN);
+             INSERT INTO skills VALUES ('s', 1);",
+        )?;
+        Database::set_user_version(&conn, 25)?;
+
+        let target_version = SCHEMA_VERSION.to_string();
+        let final_version_written = Arc::new(AtomicBool::new(false));
+        let observed_version = Arc::clone(&final_version_written);
+        conn.authorizer(Some(move |context: AuthContext<'_>| match context.action {
+            AuthAction::Pragma {
+                pragma_name: "user_version",
+                pragma_value: Some(value),
+            } if value == target_version => {
+                observed_version.store(true, Ordering::Relaxed);
+                Authorization::Allow
+            }
+            // Fail the compatibility repair only after the full version chain has run.
+            AuthAction::AlterTable {
+                database_name: "main",
+                table_name: "mcp_servers",
+            } if observed_version.load(Ordering::Relaxed) => Authorization::Deny,
+            _ => Authorization::Allow,
+        }));
+        let error = Database::apply_schema_migrations_on_conn(&conn)
+            .expect_err("the post-version repair must fail");
+        conn.authorizer(None::<fn(AuthContext<'_>) -> Authorization>);
+
+        assert!(final_version_written.load(Ordering::Relaxed));
+        let error = error.to_string();
+        for expected in ["mcp_servers", "enabled_kimi", "not authorized"] {
+            assert!(error.contains(expected), "{error}");
+        }
+        assert!(conn.is_autocommit(), "the migration savepoint was released");
+        assert_eq!(Database::get_user_version(&conn)?, 25);
+        for table in ["mcp_servers", "skills"] {
+            assert!(!Database::has_column(&conn, table, "enabled_workbuddy")?);
+            assert!(!Database::has_column(&conn, table, "enabled_dsh")?);
+        }
+        assert!(!Database::has_column(&conn, "skills", "repo_host")?);
+        for column in ["enabled_codebuddy", "enabled_zcode"] {
+            assert!(!Database::has_column(&conn, "mcp_servers", column)?);
+        }
+        let mcp: (String, i32) =
+            conn.query_row("SELECT id, enabled_copilot FROM mcp_servers", [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?;
+        let skill: (String, i32) =
+            conn.query_row("SELECT id, enabled_zcode FROM skills", [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?;
+        assert_eq!(mcp, ("m".into(), 1));
+        assert_eq!(skill, ("s".into(), 1));
+
+        Database::apply_schema_migrations_on_conn(&conn)?;
+        assert_eq!(Database::get_user_version(&conn)?, SCHEMA_VERSION);
+        assert!(Database::has_column(
+            &conn,
+            "mcp_servers",
+            "enabled_workbuddy"
+        )?);
+        assert!(Database::has_column(&conn, "skills", "enabled_workbuddy")?);
+        for column in ["enabled_codebuddy", "enabled_zcode"] {
+            assert!(Database::has_column(&conn, "mcp_servers", column)?);
+        }
+        Ok(())
+    }
+
     /// 上游 v25（GitHub Copilot CLI）形态：已有 enabled_copilot，v25 → v26 只补 enabled_workbuddy。
     #[test]
     fn workbuddy_migration_from_upstream_v25_keeps_copilot_flags() -> Result<(), AppError> {
@@ -5013,6 +5290,25 @@ mod tests {
         assert_eq!(skill, (1, 1, 0));
         Database::apply_schema_migrations_on_conn(&conn)?;
         assert_eq!(Database::get_user_version(&conn)?, SCHEMA_VERSION);
+        Ok(())
+    }
+
+    #[test]
+    fn workbuddy_migration_from_local_v25_preserves_zcode_flags() -> Result<(), AppError> {
+        let conn = Connection::open_in_memory()?;
+        conn.execute_batch("CREATE TABLE mcp_servers(id TEXT PRIMARY KEY, enabled_kimi BOOLEAN, enabled_omp BOOLEAN NOT NULL DEFAULT 0, enabled_dsh BOOLEAN NOT NULL DEFAULT 0, enabled_copilot BOOLEAN NOT NULL DEFAULT 0, enabled_zcode BOOLEAN NOT NULL DEFAULT 0); CREATE TABLE skills(id TEXT PRIMARY KEY, enabled_kimi BOOLEAN, enabled_dsh BOOLEAN NOT NULL DEFAULT 0, enabled_copilot BOOLEAN NOT NULL DEFAULT 0, enabled_zcode BOOLEAN NOT NULL DEFAULT 0); INSERT INTO mcp_servers VALUES ('m',1,1,1,1,1); INSERT INTO skills VALUES ('s',1,1,1,1);")?;
+        Database::set_user_version(&conn, 25)?;
+        Database::apply_schema_migrations_on_conn(&conn)?;
+        assert_eq!(Database::get_user_version(&conn)?, SCHEMA_VERSION);
+        for table in ["mcp_servers", "skills"] {
+            let flags = conn.query_row(
+                &format!("SELECT enabled_zcode, enabled_dsh, enabled_copilot, enabled_workbuddy FROM {table}"),
+                [],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?, row.get::<_, i64>(3)?)),
+            )?;
+            assert_eq!(flags, (1, 1, 1, 0), "table {table}");
+        }
+        Database::apply_schema_migrations_on_conn(&conn)?;
         Ok(())
     }
 
@@ -5056,16 +5352,22 @@ mod tests {
             }
             assert!(Database::has_column(&conn, "mcp_servers", "enabled_omp")?);
         }
-        let server = serde_json::from_value(serde_json::json!({"id":"m", "name":"m", "server":{"command":"echo"}, "apps":{"workbuddy":true,"dsh":true,"omp":true,"kimi":true}})).unwrap();
+        let server = serde_json::from_value(serde_json::json!({"id":"m", "name":"m", "server":{"command":"echo"}, "apps":{"workbuddy":true,"dsh":true,"omp":true,"kimi":true,"zcode":true}})).unwrap();
         db.save_mcp_server(&server)?;
         let saved = db.get_all_mcp_servers()?;
-        assert!(saved["m"].apps.workbuddy && saved["m"].apps.dsh && saved["m"].apps.omp);
+        assert!(
+            saved["m"].apps.workbuddy
+                && saved["m"].apps.dsh
+                && saved["m"].apps.omp
+                && saved["m"].apps.zcode
+        );
         db.update_mcp_server_app_enabled("m", &crate::app_config::AppType::WorkBuddy, false)?;
         let saved = db.get_all_mcp_servers()?;
         assert!(!saved["m"].apps.workbuddy);
         assert!(saved["m"].apps.dsh);
         assert!(saved["m"].apps.omp);
         assert!(saved["m"].apps.kimi);
+        assert!(saved["m"].apps.zcode);
         db.update_mcp_server_app_enabled("m", &crate::app_config::AppType::Dsh, false)?;
         db.update_mcp_server_app_enabled("m", &crate::app_config::AppType::Omp, false)?;
         db.update_mcp_server_app_enabled("m", &crate::app_config::AppType::WorkBuddy, true)?;
@@ -5076,21 +5378,21 @@ mod tests {
                 && !saved["m"].apps.omp
                 && saved["m"].apps.kimi
         );
-        let skill = serde_json::from_value(serde_json::json!({"id":"s", "name":"s", "description":"", "directory":"s", "apps":{"workbuddy":true,"dsh":true,"claude":true}, "installedAt":0})).unwrap();
+        let skill = serde_json::from_value(serde_json::json!({"id":"s", "name":"s", "description":"", "directory":"s", "apps":{"workbuddy":true,"dsh":true,"claude":true,"zcode":true}, "installedAt":0})).unwrap();
         db.save_skill(&skill)?;
         let saved = db.get_installed_skill("s")?.unwrap();
-        assert!(saved.apps.workbuddy && saved.apps.dsh && saved.apps.claude);
+        assert!(saved.apps.workbuddy && saved.apps.dsh && saved.apps.claude && saved.apps.zcode);
         let mut apps = saved.apps.clone();
         apps.workbuddy = false;
         db.update_skill_apps("s", &apps)?;
         let saved = &db.get_all_installed_skills()?["s"];
-        assert!(!saved.apps.workbuddy && saved.apps.dsh && saved.apps.claude);
+        assert!(!saved.apps.workbuddy && saved.apps.dsh && saved.apps.claude && saved.apps.zcode);
         let mut apps = saved.apps.clone();
         apps.dsh = false;
         apps.workbuddy = true;
         db.update_skill_apps("s", &apps)?;
         let saved = &db.get_all_installed_skills()?["s"];
-        assert!(saved.apps.workbuddy && !saved.apps.dsh && saved.apps.claude);
+        assert!(saved.apps.workbuddy && !saved.apps.dsh && saved.apps.claude && saved.apps.zcode);
         Ok(())
     }
 
@@ -5300,6 +5602,88 @@ mod tests {
         )?;
         assert_eq!(mcp_values, (1, 0));
         assert_eq!(skill_values, (1, 0));
+
+        Ok(())
+    }
+
+    #[test]
+    fn v22_feature_columns_preserve_both_release_histories() -> Result<(), AppError> {
+        for existing in ["enabled_zcode", "enabled_kimi"] {
+            let conn = Connection::open_in_memory()?;
+            for table in ["skills", "mcp_servers"] {
+                conn.execute_batch(&format!(
+                    "CREATE TABLE {table}(id TEXT PRIMARY KEY, enabled_codex BOOLEAN, {existing} BOOLEAN, payload TEXT);
+                     INSERT INTO {table} VALUES ('kept',1,1,'unchanged');"
+                ))?;
+            }
+            Database::set_user_version(&conn, 22)?;
+            for _ in 0..2 {
+                Database::apply_schema_migrations_on_conn(&conn)?;
+                assert_eq!(Database::get_user_version(&conn)?, SCHEMA_VERSION);
+                for table in ["skills", "mcp_servers"] {
+                    let row: (i64, i64, i64, String) = conn.query_row(
+                        &format!("SELECT enabled_codex, enabled_zcode, enabled_kimi, payload FROM {table} WHERE id='kept'"),
+                        [],
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                    )?;
+                    assert_eq!(
+                        row,
+                        (
+                            1,
+                            i64::from(existing == "enabled_zcode"),
+                            i64::from(existing == "enabled_kimi"),
+                            "unchanged".into()
+                        )
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn migrate_v21_to_v22_adds_enabled_zcode_to_skills_and_mcp() -> Result<(), AppError> {
+        let conn = Connection::open_in_memory()?;
+        conn.execute_batch(
+            "CREATE TABLE skills (
+                id TEXT PRIMARY KEY,
+                enabled_codex BOOLEAN NOT NULL DEFAULT 0,
+                enabled_agy BOOLEAN NOT NULL DEFAULT 0
+            );
+            CREATE TABLE mcp_servers (
+                id TEXT PRIMARY KEY,
+                enabled_codex BOOLEAN NOT NULL DEFAULT 0,
+                enabled_agy BOOLEAN NOT NULL DEFAULT 0
+            );",
+        )?;
+        conn.execute(
+            "INSERT INTO skills (id, enabled_codex, enabled_agy) VALUES ('skill-1', 1, 1)",
+            [],
+        )?;
+        conn.execute(
+            "INSERT INTO mcp_servers (id, enabled_codex, enabled_agy) VALUES ('mcp-1', 1, 1)",
+            [],
+        )?;
+        Database::set_user_version(&conn, 21)?;
+
+        Database::apply_schema_migrations_on_conn(&conn)?;
+
+        assert_eq!(Database::get_user_version(&conn)?, SCHEMA_VERSION);
+        assert!(Database::has_column(&conn, "skills", "enabled_zcode")?);
+        assert!(Database::has_column(&conn, "mcp_servers", "enabled_zcode")?);
+        let values: (i64, i64, i64) = conn.query_row(
+            "SELECT enabled_codex, enabled_agy, enabled_zcode FROM skills WHERE id = 'skill-1'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+        assert_eq!(values, (1, 1, 0));
+        let mcp_values: (i64, i64, i64) = conn.query_row(
+            "SELECT enabled_codex, enabled_agy, enabled_zcode FROM mcp_servers WHERE id = 'mcp-1'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+        assert_eq!(mcp_values, (1, 1, 0));
+        Database::apply_schema_migrations_on_conn(&conn)?;
 
         Ok(())
     }

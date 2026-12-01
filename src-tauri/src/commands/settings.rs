@@ -350,13 +350,105 @@ pub async fn restart_app(app: AppHandle) -> Result<bool, String> {
     Ok(true)
 }
 
+#[cfg(any(target_os = "windows", test))]
+pub(crate) fn require_registered_msi_installation(is_registered: bool) -> Result<(), String> {
+    if is_registered {
+        Ok(())
+    } else {
+        Err(format!(
+            "当前安装由外部管理，请前往发布页获取更新：{}",
+            super::misc::RELEASES_URL
+        ))
+    }
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn require_registered_after_exit_cleanup(is_registered: bool) -> Result<(), String> {
+    require_registered_msi_installation(is_registered).map_err(|error| {
+        format!(
+            "{error}。已执行退出前清理，代理或 Live 接管可能已暂停；请重启应用或重新开启代理后再试。"
+        )
+    })
+}
+
+#[cfg(any(target_os = "windows", test))]
+pub(crate) fn is_owned_msi_url(url: &url::Url) -> bool {
+    url.scheme() == "https"
+        && url.host_str() == Some("github.com")
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url
+            .path()
+            .starts_with("/WQMYH/cc-switch/releases/download/")
+        && url.path().to_ascii_lowercase().ends_with(".msi")
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn is_msi_payload(bytes: &[u8]) -> bool {
+    // Matches the updater plugin's own MSI dispatch check; never dispatch an
+    // EXE/NSIS payload through the MSI-only update path.
+    bytes.starts_with(&[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])
+}
+
+/// The updater's `download` must verify the artifact and minisign global
+/// signature before this function is called. Only then is the trusted comment
+/// authenticated and safe to use for binding the artifact to the version.
+#[cfg(any(target_os = "windows", test))]
+fn require_signed_update_version(signature: &str, expected: &str) -> Result<(), String> {
+    use base64::Engine;
+
+    let invalid = || "更新包签名版本缺失、重复或不匹配，已停止安装".to_string();
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(signature)
+        .map_err(|_| invalid())?;
+    let signature = std::str::from_utf8(&decoded).map_err(|_| invalid())?;
+    let mut lines = signature.lines();
+    let _untrusted_comment = lines.next().ok_or_else(invalid)?;
+    let _artifact_signature = lines.next().ok_or_else(invalid)?;
+    let trusted_comment = lines
+        .next()
+        .and_then(|line| line.strip_prefix("trusted comment: "))
+        .ok_or_else(invalid)?;
+    let _global_signature = lines.next().ok_or_else(invalid)?;
+
+    let mut versions = trusted_comment
+        .split('\t')
+        .filter_map(|field| field.trim_start_matches(' ').strip_prefix("version:"));
+    match (versions.next(), versions.next()) {
+        (Some(version), None) if !version.is_empty() && version == expected => Ok(()),
+        _ => Err(invalid()),
+    }
+}
+
+/// Call only after the updater has verified the package signature. This same
+/// check is used for freshly downloaded and previously verified cached bytes.
+#[cfg(any(target_os = "windows", test))]
+pub(crate) fn require_verified_msi_update(
+    url: &url::Url,
+    signature: &str,
+    version: &str,
+    bytes: &[u8],
+    is_registered: bool,
+) -> Result<(), String> {
+    require_registered_msi_installation(is_registered)?;
+    if !is_owned_msi_url(url) {
+        return Err("更新包不是本项目发布的 MSI，已停止安装".to_string());
+    }
+    require_signed_update_version(signature, version)?;
+    if !is_msi_payload(bytes) {
+        return Err("更新包内容不是 MSI，已停止安装".to_string());
+    }
+    Ok(())
+}
+
 /// 下载并安装应用更新，然后由后端直接重启应用。
-///
-/// 自动更新已经在后台下好同一版本时直接用缓存的包（见 `app_update`）；检查更新失败
-/// （离线）但手里有下好的包，也装那个包。
+/// 后台缓存只在版本、签名、下载地址和目标架构均一致时复用。
 #[tauri::command]
 pub async fn install_update_and_restart(app: AppHandle) -> Result<bool, String> {
-    // 弹窗、关于页、托盘可能先后点了安装：第二次直接拒绝，避免两次安装同时替换应用、做退出清理
+    #[cfg(target_os = "windows")]
+    require_registered_msi_installation(super::misc::is_registered_msi_installation())?;
+
     let Some(_installing) = crate::app_update::begin_install() else {
         return Err("正在安装更新，请稍候".to_string());
     };
@@ -371,12 +463,16 @@ pub async fn install_update_and_restart(app: AppHandle) -> Result<bool, String> 
         }
     };
     let Some(update) = checked else {
-        // 已是最新（下好的版本被撤回了）：缓存的包不能再装，提示和托盘入口一起收起
         crate::app_update::discard_pending(&app);
         return Ok(false);
     };
 
-    let bytes = match crate::app_update::pending_bytes_for(&update.version) {
+    #[cfg(target_os = "windows")]
+    if !is_owned_msi_url(&update.download_url) {
+        return Err("更新包不是本项目发布的 MSI，已停止安装".to_string());
+    }
+
+    let bytes = match crate::app_update::pending_bytes_for(&update) {
         Some(bytes) => {
             log::info!("使用已下载的应用更新: {}", update.version);
             bytes
@@ -407,14 +503,20 @@ pub async fn install_update_and_restart(app: AppHandle) -> Result<bool, String> 
     install_and_restart(app, update, bytes).await
 }
 
-/// macOS 更新会原地替换 `.app` bundle。如果先返回前端、再让旧 WebView 调
-/// `process.relaunch()`，旧进程可能已经处在 bundle 被替换后的不稳定窗口期。
-/// 这里把退出清理、安装和重启串在同一个后端流程中，避免依赖旧前端继续执行。
+/// 先验证刚下载或已验签缓存中的安装包，再执行退出清理和安装。
 async fn install_and_restart(
     app: AppHandle,
     update: tauri_plugin_updater::Update,
     bytes: Vec<u8>,
 ) -> Result<bool, String> {
+    #[cfg(target_os = "windows")]
+    require_verified_msi_update(
+        &update.download_url,
+        &update.signature,
+        &update.version,
+        &bytes,
+        super::misc::is_registered_msi_installation(),
+    )?;
     log::info!("开始安装应用更新: {}", update.version);
 
     #[cfg(target_os = "windows")]
@@ -425,6 +527,9 @@ async fn install_and_restart(
         // 因此清理只能放在 install 前执行，且必须显式移除托盘图标。
         crate::save_window_state_before_exit(&app);
         crate::cleanup_before_exit(&app).await;
+        // Registration may have changed while cleanup was running. Fail before
+        // removing the tray or single-instance lock, and explain the stopped routing.
+        require_registered_after_exit_cleanup(super::misc::is_registered_msi_installation())?;
         crate::remove_tray_icon_before_exit(&app);
         crate::destroy_single_instance_lock(&app);
         tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
@@ -494,17 +599,32 @@ pub async fn check_app_update_available(app: AppHandle) -> Result<Option<String>
 /// 获取 app_config_dir 覆盖配置 (从 Store)
 #[tauri::command]
 pub async fn get_app_config_dir_override(app: AppHandle) -> Result<Option<String>, String> {
-    Ok(crate::app_store::refresh_app_config_dir_override(&app)
+    Ok(crate::app_store::read_app_config_dir_override(&app)
+        .map_err(|e| e.to_string())?
         .map(|p| p.to_string_lossy().to_string()))
 }
 
-/// 设置 app_config_dir 覆盖配置 (到 Store)
+/// 返回 CC Switch 的默认数据目录，供设置页显示和重置。
+#[tauri::command]
+pub async fn get_default_app_config_dir() -> String {
+    crate::data_paths::app_dir().to_string_lossy().into_owned()
+}
+
+/// 保存下次启动使用的 app_config_dir 覆盖配置。
 #[tauri::command]
 pub async fn set_app_config_dir_override(
     app: AppHandle,
     path: Option<String>,
 ) -> Result<bool, String> {
-    crate::app_store::set_app_config_dir_to_store(&app, path.as_deref())?;
+    let path = path
+        .as_deref()
+        .map(str::trim)
+        .filter(|path| !path.is_empty());
+    let data_dir = path
+        .map(crate::app_store::resolve_path)
+        .unwrap_or_else(crate::data_paths::app_dir);
+    crate::data_paths::validate_data_dir(&data_dir).map_err(|e| e.to_string())?;
+    crate::app_store::set_app_config_dir_to_store(&app, path)?;
     Ok(true)
 }
 
@@ -520,12 +640,135 @@ pub async fn set_auto_launch(enabled: bool) -> Result<bool, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::merge_settings_for_save;
+    use super::{
+        is_msi_payload, is_owned_msi_url, merge_settings_for_save,
+        require_registered_after_exit_cleanup, require_registered_msi_installation,
+        require_signed_update_version, require_verified_msi_update,
+    };
     use crate::settings::{
         AppSettings, CodexOfficialHistoryUnifyMigration, CodexProviderTemplateMigration,
         CodexThirdPartyHistoryProviderBucketMigration, LocalMigrations, S3SyncSettings,
         WebDavSyncSettings,
     };
+
+    // These strings test parsing only; they are deliberately not real signatures.
+    // Production invokes the parser exclusively after the updater verifies one.
+    fn synthetic_signature(trusted_comment: &str) -> String {
+        use base64::Engine;
+
+        let signature = format!(
+            "untrusted comment: synthetic\nsynthetic-artifact-signature\ntrusted comment: {trusted_comment}\nsynthetic-global-signature\n"
+        );
+        base64::engine::general_purpose::STANDARD.encode(signature)
+    }
+
+    #[test]
+    fn signed_update_version_accepts_exactly_one_matching_version() {
+        let signature = synthetic_signature("timestamp:1\tfile:CC Switch.msi\tversion:4.0.32");
+        assert!(require_signed_update_version(&signature, "4.0.32").is_ok());
+
+        let prerelease = synthetic_signature(
+            "timestamp:1\tfile:with version:in-filename.msi\tversion:4.0.32-beta.1+build.2",
+        );
+        assert!(require_signed_update_version(&prerelease, "4.0.32-beta.1+build.2").is_ok());
+    }
+
+    #[test]
+    fn signed_update_version_rejects_missing_duplicate_or_mismatched_versions() {
+        for comment in [
+            "timestamp:1\tfile:CC Switch.msi",
+            "timestamp:1\tfile:CC Switch.msi\tversion:",
+            "timestamp:1\tfile:CC Switch.msi\tversion:4.0.31",
+            "timestamp:1\tfile:CC Switch.msi\tversion:v4.0.32",
+            "timestamp:1\tfile:CC Switch.msi\tversion:4.0.32 ",
+            "timestamp:1\tfile:CC Switch.msi\tversion:4.0.32\tversion:4.0.32",
+            "timestamp:1\tfile:CC Switch.msi\tversion:4.0.32\t version:4.0.31",
+        ] {
+            assert!(
+                require_signed_update_version(&synthetic_signature(comment), "4.0.32").is_err(),
+                "accepted {comment:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn signed_update_version_rejects_malformed_signature_containers() {
+        use base64::Engine;
+
+        let encode = |value: &[u8]| base64::engine::general_purpose::STANDARD.encode(value);
+        for signature in [
+            "not base64!".to_string(),
+            encode(&[0xff, 0xfe]),
+            encode(b"untrusted comment\nartifact\n"),
+            encode(b"untrusted comment\nartifact\nversion:4.0.32\nglobal\n"),
+            encode(b"untrusted comment\nartifact\ntrusted comment: version:4.0.32\n"),
+        ] {
+            assert!(require_signed_update_version(&signature, "4.0.32").is_err());
+        }
+    }
+
+    #[test]
+    fn windows_update_rejects_an_unregistered_installation() {
+        assert!(require_registered_msi_installation(true).is_ok());
+        let error = require_registered_msi_installation(false).unwrap_err();
+        assert!(error.contains("https://github.com/WQMYH/cc-switch/releases"));
+    }
+
+    #[test]
+    fn registration_loss_after_cleanup_reports_possible_routing_interruption() {
+        assert!(require_registered_after_exit_cleanup(true).is_ok());
+        let error = require_registered_after_exit_cleanup(false).unwrap_err();
+        assert!(error.contains("当前安装由外部管理"));
+        assert!(error.contains("代理或 Live 接管可能已暂停"));
+        assert!(error.contains("请重启应用或重新开启代理"));
+    }
+
+    #[test]
+    fn downloaded_or_cached_msi_must_pass_every_install_guard() {
+        let owned = url::Url::parse(
+            "https://github.com/WQMYH/cc-switch/releases/download/v4.0.33/cc-switch.msi",
+        )
+        .unwrap();
+        let foreign = url::Url::parse(
+            "https://github.com/farion1231/cc-switch/releases/download/v4.0.33/cc-switch.msi",
+        )
+        .unwrap();
+        let signed = synthetic_signature("timestamp:1\tfile:cc-switch.msi\tversion:4.0.33");
+        let msi = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+        assert!(require_verified_msi_update(&owned, &signed, "4.0.33", &msi, true).is_ok());
+        assert!(require_verified_msi_update(&owned, &signed, "4.0.33", &msi, false).is_err());
+        assert!(require_verified_msi_update(&foreign, &signed, "4.0.33", &msi, true).is_err());
+        assert!(require_verified_msi_update(&owned, &signed, "4.0.34", &msi, true).is_err());
+        assert!(require_verified_msi_update(&owned, &signed, "4.0.33", b"not-msi", true).is_err());
+    }
+
+    #[test]
+    fn windows_update_only_accepts_owned_msi_urls() {
+        let good = url::Url::parse(
+            "https://github.com/WQMYH/cc-switch/releases/download/v4.0.32/cc-switch.msi",
+        )
+        .unwrap();
+        assert!(is_owned_msi_url(&good));
+        for bad in [
+            "https://github.com/farion1231/cc-switch/releases/download/v4.0.32/cc-switch.msi",
+            "https://github.com/WQMYH/cc-switch/releases/download/v4.0.32/cc-switch.exe",
+            "https://github.com/WQMYH/cc-switch/releases/download/v4.0.32/cc-switch.msi.zip",
+            "https://example.com/WQMYH/cc-switch/releases/download/v4.0.32/cc-switch.msi",
+            "http://github.com/WQMYH/cc-switch/releases/download/v4.0.32/cc-switch.msi",
+        ] {
+            assert!(!is_owned_msi_url(&url::Url::parse(bad).unwrap()), "{bad}");
+        }
+    }
+
+    #[test]
+    fn windows_update_rejects_exe_zip_and_truncated_payloads() {
+        assert!(is_msi_payload(&[
+            0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1
+        ]));
+        assert!(!is_msi_payload(b"MZinstaller"));
+        assert!(!is_msi_payload(b"PK\x03\x04"));
+        assert!(!is_msi_payload(&[0xd0, 0xcf, 0x11]));
+    }
 
     #[test]
     fn save_settings_preserves_backend_owned_fields_and_omitted_sync_configs() {

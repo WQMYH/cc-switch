@@ -2097,6 +2097,41 @@ pub fn anthropic_to_responses(
     Ok(result)
 }
 
+/// The same ChatGPT-account contract for converted and native Responses requests.
+pub(crate) fn normalize_codex_oauth_responses_request(
+    body: &mut Value,
+    is_codex_oauth: bool,
+) -> Result<(), ProxyError> {
+    if !is_codex_oauth {
+        return Ok(());
+    }
+    let obj = body.as_object_mut().ok_or_else(|| {
+        ProxyError::InvalidRequest("Codex OAuth Responses body must be an object".into())
+    })?;
+    obj.insert("store".into(), json!(false));
+    let mut includes = obj
+        .get("include")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    const REASONING_MARKER: &str = "reasoning.encrypted_content";
+    if !includes
+        .iter()
+        .any(|value| value.as_str() == Some(REASONING_MARKER))
+    {
+        includes.push(json!(REASONING_MARKER));
+    }
+    obj.insert("include".into(), json!(includes));
+    for field in ["max_output_tokens", "temperature", "top_p"] {
+        obj.remove(field);
+    }
+    obj.entry("instructions").or_insert(json!(""));
+    obj.entry("tools").or_insert(json!([]));
+    obj.entry("parallel_tool_calls").or_insert(json!(true));
+    obj.insert("stream".into(), json!(true));
+    Ok(())
+}
+
 fn map_tool_choice_to_responses(
     tool_choice: &Value,
     hosted_web_search_names: &HashSet<String>,

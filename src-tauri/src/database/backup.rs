@@ -9,14 +9,72 @@ use chrono::{Local, Utc};
 use rusqlite::backup::{Backup, StepResult};
 use rusqlite::types::ValueRef;
 use rusqlite::Connection;
+use std::ffi::OsStr;
 use std::fs;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use tempfile::{Builder, NamedTempFile};
 
 const CC_SWITCH_SQL_EXPORT_HEADER: &str = "-- CC Switch SQLite 导出";
+const DATABASE_BACKUP_RETAIN_COUNT: usize = 1;
+const REQUIRED_DATABASE_TABLES: &[&str] = &[
+    "providers",
+    "provider_endpoints",
+    "mcp_servers",
+    "prompts",
+    "skills",
+    "skill_repos",
+    "settings",
+];
+// Keep large snapshots instead of risking an out-of-memory failure during the
+// in-memory restore rehearsal required before deleting any other snapshot.
+const MAX_RETENTION_RESTORE_CHECK_BYTES: u64 = 256 * 1024 * 1024;
+
+#[derive(Debug)]
+struct PublishedDatabaseBackup {
+    path: PathBuf,
+    collision_paths: Vec<PathBuf>,
+    operation_completed: bool,
+}
+
+impl Drop for PublishedDatabaseBackup {
+    fn drop(&mut self) {
+        if !self.operation_completed {
+            // Do not let a subsequent periodic task erase the recovery points
+            // of an operation that failed after its safety copy was made.
+            BACKUP_RETENTION_SUSPENDED.store(true, Ordering::Release);
+            log::warn!("Database backup retention suspended after an incomplete operation");
+        }
+    }
+}
+
+/// Keeps backup-file operations serialized while a protected database change
+/// runs. Dropping this guard after a failure never prunes existing snapshots.
+pub(crate) struct PendingDatabaseBackup {
+    // Drop the backup before unlocking, so a failed operation suspends
+    // retention before another maintenance task can acquire the lock.
+    backup: Option<PublishedDatabaseBackup>,
+    guard: BackupFileOperationGuard,
+}
+
+impl PendingDatabaseBackup {
+    pub(crate) fn complete(mut self) {
+        if let Some(backup) = &mut self.backup {
+            Database::cleanup_after_published_backup(&self.guard, backup, &[]);
+        }
+    }
+}
+
+struct ManagedDatabaseBackup {
+    path: PathBuf,
+    modified: SystemTime,
+    size: u64,
+    generated_at: chrono::NaiveDateTime,
+    sequence: u64,
+}
 
 /// SQL 导入允许的最大体积（与云同步产物上限保持一致，防止超大文件触发 OOM）。
 const MAX_SQL_IMPORT_BYTES: u64 = crate::services::sync_protocol::MAX_SYNC_ARTIFACT_BYTES;
@@ -35,10 +93,196 @@ const INSERT_BATCH_MAX_BYTES: usize = 1024 * 1024;
 /// Serialize every operation that observes or mutates the database-backup
 /// directory. Always acquire this guard before `Database.conn`.
 static BACKUP_FILE_OPERATION_LOCK: Mutex<()> = Mutex::new(());
+// An incomplete safety operation holds retention for the rest of this process.
+// A later startup may retry normal validation and retention.
+static BACKUP_RETENTION_SUSPENDED: AtomicBool = AtomicBool::new(false);
 type BackupFileOperationGuard = MutexGuard<'static, ()>;
 
 fn lock_backup_file_operations() -> BackupFileOperationGuard {
-    crate::sync_utils::lock_file_operation(&BACKUP_FILE_OPERATION_LOCK)
+    BACKUP_FILE_OPERATION_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| {
+            // A panic may have interrupted a protected snapshot operation. Match
+            // upstream's recoverable file lock, but defer automatic pruning until
+            // the next process so recovery points from the interrupted operation remain.
+            BACKUP_RETENTION_SUSPENDED.store(true, Ordering::Release);
+            let guard = poisoned.into_inner();
+            BACKUP_FILE_OPERATION_LOCK.clear_poison();
+            log::warn!("Recovered backup file lock after a panic; retention suspended");
+            guard
+        })
+}
+
+fn suspend_retention_on_backup_error(error: AppError) -> AppError {
+    BACKUP_RETENTION_SUSPENDED.store(true, Ordering::Release);
+    error
+}
+
+/// Only names produced by CC Switch's snapshot publisher are eligible for
+/// automatic retention. Renamed or otherwise unknown files are left alone.
+fn managed_database_backup_key(name: &OsStr) -> Option<(chrono::NaiveDateTime, u64)> {
+    let stem = name
+        .to_str()?
+        .strip_prefix("db_backup_")?
+        .strip_suffix(".db")?;
+    let mut parts = stem.split('_');
+    let date = parts.next()?;
+    let time = parts.next()?;
+    if date.len() != 8
+        || time.len() != 6
+        || !date.bytes().all(|b| b.is_ascii_digit())
+        || !time.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    let sequence = match parts.next() {
+        None => 0,
+        Some(value) => {
+            let parsed = value.parse::<u64>().ok()?;
+            if parsed == 0 || parsed.to_string() != value {
+                return None;
+            }
+            parsed
+        }
+    };
+    if parts.next().is_some() {
+        return None;
+    }
+    let generated_at =
+        chrono::NaiveDateTime::parse_from_str(&format!("{date}_{time}"), "%Y%m%d_%H%M%S").ok()?;
+    Some((generated_at, sequence))
+}
+
+fn is_reparse_or_symlink(metadata: &fs::Metadata) -> bool {
+    if metadata.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// Do not traverse an unexpected link while publishing or pruning snapshots.
+fn ensure_safe_backup_directory_tree(dir: &Path) -> Result<(), AppError> {
+    if !existing_safe_backup_directory_tree(dir)? {
+        return Err(AppError::io(
+            dir,
+            std::io::Error::from(std::io::ErrorKind::NotFound),
+        ));
+    }
+    Ok(())
+}
+
+fn existing_safe_backup_directory_tree(dir: &Path) -> Result<bool, AppError> {
+    if !dir.is_absolute() {
+        return Err(AppError::Config(format!(
+            "数据库备份目录不是绝对路径: {}",
+            dir.display()
+        )));
+    }
+    let ancestors: Vec<_> = dir.ancestors().collect();
+    for component in ancestors.into_iter().rev() {
+        let metadata = match fs::symlink_metadata(component) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(AppError::io(component, error)),
+        };
+        if !metadata.is_dir() || is_reparse_or_symlink(&metadata) {
+            return Err(AppError::Config(format!(
+                "数据库备份目录包含不安全的路径: {}",
+                component.display()
+            )));
+        }
+    }
+    Ok(true)
+}
+
+/// A snapshot with SQLite sidecars may be open or not fully checkpointed.
+/// Never treat its main file as an immutable completed backup.
+fn ensure_no_backup_sidecars(path: &Path) -> Result<(), AppError> {
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let mut name = path.as_os_str().to_os_string();
+        name.push(suffix);
+        let sidecar = PathBuf::from(name);
+        match fs::symlink_metadata(&sidecar) {
+            Ok(_) => {
+                return Err(AppError::Config(format!(
+                    "数据库备份可能正在使用，暂缓清理: {}",
+                    sidecar.display()
+                )))
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(AppError::io(&sidecar, error)),
+        }
+    }
+    Ok(())
+}
+
+fn validate_backup_filename(filename: &str, new_name: bool) -> Result<(), AppError> {
+    let stem = filename.strip_suffix(".db").unwrap_or("");
+    let mut components = Path::new(filename).components();
+    let normal =
+        matches!(components.next(), Some(Component::Normal(_))) && components.next().is_none();
+    // A colon can belong to a legacy Unix filename. New names must be portable.
+    let forbid_colon = cfg!(windows) || new_name;
+    let invalid_character = filename
+        .chars()
+        .any(|c| c.is_control() || "<>\"/\\|?*".contains(c) || (forbid_colon && c == ':'));
+    let device_name = stem
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end_matches(&[' ', '.'][..])
+        .to_ascii_uppercase();
+    let is_device = matches!(device_name.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ["COM", "LPT"].iter().any(|prefix| {
+            device_name.strip_prefix(prefix).is_some_and(|suffix| {
+                matches!(
+                    suffix,
+                    "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+                )
+            })
+        });
+    if stem.is_empty()
+        || !normal
+        || filename.contains("..")
+        || invalid_character
+        || stem.ends_with(' ')
+        || stem.ends_with('.')
+        || is_device
+    {
+        return Err(AppError::InvalidInput(
+            "Invalid backup filename".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+fn safe_existing_backup_file(dir: &Path, filename: &str) -> Result<PathBuf, AppError> {
+    validate_backup_filename(filename, false)?;
+    ensure_safe_backup_directory_tree(dir)?;
+    let path = dir.join(filename);
+    let metadata = match fs::symlink_metadata(&path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err(AppError::InvalidInput(format!(
+                "Backup file not found: {filename}"
+            )))
+        }
+        Err(error) => return Err(AppError::io(&path, error)),
+    };
+    if !metadata.is_file() || is_reparse_or_symlink(&metadata) {
+        return Err(AppError::InvalidInput("Unsafe backup file".to_string()));
+    }
+    ensure_no_backup_sidecars(&path)?;
+    Ok(path)
 }
 
 /// Backups are built under this prefix with a `.tmp` suffix, then published
@@ -285,10 +529,12 @@ impl Database {
         Self::validate_cc_switch_sql_export(sql_content)?;
 
         // 在临时数据库执行导入，确保失败不会污染主库
-        let temp_file = NamedTempFile::new().map_err(|e| AppError::IoContext {
-            context: "创建临时数据库文件失败".to_string(),
-            source: e,
-        })?;
+        let temp_file = crate::data_paths::ensure_temp_dir()
+            .and_then(NamedTempFile::new_in)
+            .map_err(|e| AppError::IoContext {
+                context: "创建临时数据库文件失败".to_string(),
+                source: e,
+            })?;
         let temp_path = temp_file.path().to_path_buf();
         let temp_conn =
             Connection::open(&temp_path).map_err(|e| AppError::Database(e.to_string()))?;
@@ -359,19 +605,34 @@ impl Database {
         // Keep one main-DB guard across the safety snapshot, local-table read,
         // and final replacement so neither the rollback point nor preserved
         // device-local rows can miss writes that arrived during staging.
-        let backup_path = {
+        let mut published_backup = {
             let mut main_conn = lock_conn!(self.conn);
-            let backup_path =
-                Self::backup_database_file_from_conn(&backup_file_guard, &main_conn, &[])?;
+            let published_backup = Self::backup_database_file_from_conn_with_hook(
+                &backup_file_guard,
+                &main_conn,
+                |_, _| Ok(()),
+            )
+            .map_err(suspend_retention_on_backup_error)?;
             if !preserve_tables.is_empty() {
                 Self::restore_tables(&main_conn, &temp_conn, preserve_tables)?;
             }
             self.replace_from_staging(&temp_conn, &mut main_conn, "替换主数据库")?;
-            backup_path
+            published_backup
         };
 
-        let backup_id = backup_path
-            .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().to_string()))
+        // Retention happens only after the imported database has been applied.
+        // A failed import keeps every pre-existing snapshot and the safety copy.
+        if let Some(backup) = &mut published_backup {
+            Self::cleanup_after_published_backup(&backup_file_guard, backup, &[]);
+        }
+        let backup_id = published_backup
+            .as_ref()
+            .and_then(|backup| {
+                backup
+                    .path
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().to_string())
+            })
             .unwrap_or_default();
 
         Ok(backup_id)
@@ -540,28 +801,88 @@ impl Database {
 
     /// Create a backup if the latest one is older than the configured interval.
     fn backup_if_needed(&self) -> Result<(), AppError> {
+        let app_dir = get_app_config_dir();
+        if !existing_safe_backup_directory_tree(&app_dir)? {
+            return Ok(());
+        }
+        let db_path = app_dir.join("cc-switch.db");
+        match fs::symlink_metadata(&db_path) {
+            Ok(metadata) if metadata.is_file() && !is_reparse_or_symlink(&metadata) => {}
+            Ok(_) => {
+                return Err(AppError::Config(format!(
+                    "数据库路径不安全，跳过备份清理: {}",
+                    db_path.display()
+                )))
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(AppError::io(&db_path, error)),
+        }
+        let backup_file_guard = lock_backup_file_operations();
+        let backup_dir = app_dir.join("backups");
+        let backup_dir_exists = match fs::symlink_metadata(&backup_dir) {
+            Ok(_) => {
+                ensure_safe_backup_directory_tree(&backup_dir)?;
+                true
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(error) => return Err(AppError::io(&backup_dir, error)),
+        };
         let interval_hours = crate::settings::effective_backup_interval_hours();
         if interval_hours > 0 {
-            let backup_file_guard = lock_backup_file_operations();
-            let backup_dir = get_app_config_dir().join("backups");
-            if !backup_dir.exists() {
+            if !backup_dir_exists {
                 self.backup_database_file_locked(&backup_file_guard)?;
+                return Ok(());
             } else {
-                let latest = fs::read_dir(&backup_dir).ok().and_then(|entries| {
-                    entries
-                        .filter_map(|e| e.ok())
-                        .filter(|e| e.path().extension().map(|ext| ext == "db").unwrap_or(false))
-                        .filter_map(|e| e.metadata().ok().and_then(|m| m.modified().ok()))
-                        .max()
-                });
+                let mut latest = None;
+                for entry in fs::read_dir(&backup_dir).map_err(|e| AppError::io(&backup_dir, e))? {
+                    let entry = entry.map_err(|e| AppError::io(&backup_dir, e))?;
+                    if managed_database_backup_key(&entry.file_name()).is_none() {
+                        continue;
+                    }
+                    let path = entry.path();
+                    let metadata =
+                        fs::symlink_metadata(&path).map_err(|e| AppError::io(&path, e))?;
+                    if !metadata.is_file() || is_reparse_or_symlink(&metadata) {
+                        continue;
+                    }
+                    let modified = metadata.modified().map_err(|e| AppError::io(&path, e))?;
+                    if modified
+                        .duration_since(SystemTime::now())
+                        .is_ok_and(|ahead| ahead > std::time::Duration::from_secs(300))
+                    {
+                        log::warn!("数据库备份时间异常，暂不用于计划任务: {}", path.display());
+                        continue;
+                    }
+                    if let Err(error) = ensure_no_backup_sidecars(&path)
+                        .and_then(|()| Self::validate_completed_database_backup(&path))
+                        .and_then(|()| ensure_no_backup_sidecars(&path))
+                    {
+                        log::warn!("数据库备份无法验证，暂不用于计划任务: {error}");
+                        continue;
+                    }
+                    let after = fs::symlink_metadata(&path).map_err(|e| AppError::io(&path, e))?;
+                    if !after.is_file()
+                        || is_reparse_or_symlink(&after)
+                        || after.len() != metadata.len()
+                        || after.modified().map_err(|e| AppError::io(&path, e))? != modified
+                    {
+                        return Err(AppError::Config(format!(
+                            "数据库备份在检查期间发生变化: {}",
+                            path.display()
+                        )));
+                    }
+                    latest = Some(
+                        latest.map_or(modified, |previous: SystemTime| previous.max(modified)),
+                    );
+                }
 
                 let interval_secs = u64::from(interval_hours) * 3600;
                 let needs_backup = match latest {
                     None => true,
-                    Some(last_modified) => {
-                        last_modified.elapsed().unwrap_or_default()
-                            > std::time::Duration::from_secs(interval_secs)
-                    }
+                    Some(last_modified) => last_modified
+                        .elapsed()
+                        .map(|elapsed| elapsed > std::time::Duration::from_secs(interval_secs))
+                        .unwrap_or(true),
                 };
 
                 if needs_backup {
@@ -569,11 +890,13 @@ impl Database {
                         "Periodic backup: latest backup is older than {interval_hours} hours, creating new backup"
                     );
                     self.backup_database_file_locked(&backup_file_guard)?;
+                    return Ok(());
                 }
             }
         }
-
-        Ok(())
+        // Even when no new snapshot is due (or automatic backups are disabled),
+        // converge existing completed snapshots after startup recovery.
+        Self::cleanup_db_backups(&backup_file_guard, &backup_dir, None, &[])
     }
 
     /// Startup/daily maintenance. Cleanup also runs when backup is disabled or
@@ -609,6 +932,18 @@ impl Database {
         self.backup_database_file_locked(&backup_file_guard)
     }
 
+    /// Publish a safety snapshot without pruning until the caller completes its
+    /// database operation. The caller must not start another backup while held.
+    pub(crate) fn begin_safety_backup(&self) -> Result<PendingDatabaseBackup, AppError> {
+        let guard = lock_backup_file_operations();
+        let backup = {
+            let conn = lock_conn!(self.conn);
+            Self::backup_database_file_from_conn_with_hook(&guard, &conn, |_, _| Ok(()))
+                .map_err(suspend_retention_on_backup_error)?
+        };
+        Ok(PendingDatabaseBackup { guard, backup })
+    }
+
     fn backup_database_file_locked(
         &self,
         backup_file_guard: &BackupFileOperationGuard,
@@ -624,26 +959,48 @@ impl Database {
         source_conn: &Connection,
         protected_paths: &[&Path],
     ) -> Result<Option<PathBuf>, AppError> {
-        Self::backup_database_file_from_conn_with_hook(
+        let mut published = Self::backup_database_file_from_conn_with_hook(
             backup_file_guard,
             source_conn,
-            protected_paths,
             |_, _| Ok(()),
         )
+        .map_err(suspend_retention_on_backup_error)?;
+        if let Some(backup) = &mut published {
+            Self::cleanup_after_published_backup(backup_file_guard, backup, protected_paths);
+        }
+        Ok(published.as_ref().map(|backup| backup.path.clone()))
     }
 
     fn backup_database_file_from_conn_with_hook<F>(
         backup_file_guard: &BackupFileOperationGuard,
         source_conn: &Connection,
-        protected_paths: &[&Path],
         before_publish: F,
-    ) -> Result<Option<PathBuf>, AppError>
+    ) -> Result<Option<PublishedDatabaseBackup>, AppError>
     where
         F: FnOnce(&Path, &Path) -> Result<(), AppError>,
     {
+        let connected_path = match source_conn.path() {
+            Some("") => return Ok(None),
+            Some(path) => Path::new(path),
+            None => return Err(AppError::Config("无法确认当前数据库路径".to_string())),
+        };
         let db_path = get_app_config_dir().join("cc-switch.db");
-        if !db_path.exists() {
-            return Ok(None);
+        let db_parent = db_path
+            .parent()
+            .ok_or_else(|| AppError::Config("无效的数据库路径".to_string()))?;
+        ensure_safe_backup_directory_tree(db_parent)?;
+        let metadata = fs::symlink_metadata(&db_path).map_err(|e| AppError::io(&db_path, e))?;
+        if !metadata.is_file() || is_reparse_or_symlink(&metadata) {
+            return Err(AppError::Config(format!(
+                "数据库路径不安全，无法创建备份: {}",
+                db_path.display()
+            )));
+        }
+        let actual =
+            fs::canonicalize(connected_path).map_err(|e| AppError::io(connected_path, e))?;
+        let expected = fs::canonicalize(&db_path).map_err(|e| AppError::io(&db_path, e))?;
+        if actual != expected {
+            return Err(AppError::Config("数据库连接与备份路径不一致".to_string()));
         }
 
         let backup_dir = db_path
@@ -651,12 +1008,15 @@ impl Database {
             .ok_or_else(|| AppError::Config("无效的数据库路径".to_string()))?
             .join("backups");
 
+        ensure_safe_backup_directory_tree(db_parent)?;
         fs::create_dir_all(&backup_dir).map_err(|e| AppError::io(&backup_dir, e))?;
+        ensure_safe_backup_directory_tree(&backup_dir)?;
 
         let base_id = format!("db_backup_{}", Local::now().format("%Y%m%d_%H%M%S"));
         let mut next_suffix = 0;
         let mut backup_path =
             Self::next_available_backup_path(&backup_dir, &base_id, &mut next_suffix);
+        let mut collision_paths = Vec::new();
 
         // Build and validate the backup under a non-.db temporary name. Backup
         // discovery and retention only see the final path after the complete
@@ -674,6 +1034,9 @@ impl Database {
             .map_err(|e| AppError::Database(e.to_string()))?;
         Self::complete_backup(&backup, "创建数据库安全备份")?;
         drop(backup);
+        // Publish a standalone database. Readers of an older WAL-mode snapshot may need
+        // SQLite sidecars, which are deliberately protected from retention.
+        dest_conn.execute_batch("PRAGMA journal_mode = DELETE;")?;
         Self::validate_sqlite_integrity(&dest_conn)?;
         dest_conn
             .close()
@@ -685,6 +1048,7 @@ impl Database {
                 Ok(()) => break,
                 Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
                     temp_path = error.path;
+                    collision_paths.push(backup_path);
                     backup_path =
                         Self::next_available_backup_path(&backup_dir, &base_id, &mut next_suffix);
                 }
@@ -692,15 +1056,37 @@ impl Database {
             }
         }
 
-        // The newly created safety backup must never be the cleanup victim.
-        // During restore, the selected source is protected as well. If the
-        // configured retention is too small to keep both, temporarily exceed
-        // it instead of deleting either side of the recovery operation.
-        let mut cleanup_protected = Vec::with_capacity(protected_paths.len() + 1);
-        cleanup_protected.push(backup_path.as_path());
-        cleanup_protected.extend_from_slice(protected_paths);
-        Self::cleanup_db_backups(backup_file_guard, &backup_dir, &cleanup_protected)?;
-        Ok(Some(backup_path))
+        Ok(Some(PublishedDatabaseBackup {
+            path: backup_path,
+            collision_paths,
+            operation_completed: false,
+        }))
+    }
+
+    fn cleanup_after_published_backup(
+        backup_file_guard: &BackupFileOperationGuard,
+        backup: &mut PublishedDatabaseBackup,
+        protected_paths: &[&Path],
+    ) {
+        backup.operation_completed = true;
+        let Some(backup_dir) = backup.path.parent() else {
+            log::warn!("Database backup has no parent; retention was skipped");
+            return;
+        };
+        let mut protected =
+            Vec::with_capacity(protected_paths.len() + backup.collision_paths.len());
+        protected.extend_from_slice(protected_paths);
+        protected.extend(backup.collision_paths.iter().map(PathBuf::as_path));
+        if let Err(error) = Self::cleanup_db_backups(
+            backup_file_guard,
+            backup_dir,
+            Some(&backup.path),
+            &protected,
+        ) {
+            // The new backup was already published successfully. Do not report
+            // backup/import/restore as failed solely because retention failed.
+            log::warn!("Database backup retention was deferred: {error}");
+        }
     }
 
     fn next_available_backup_path(
@@ -729,88 +1115,221 @@ impl Database {
         }
     }
 
-    /// 清理旧的数据库备份：保留最新的 N 个；用户设置了总大小上限时，再从最旧的
-    /// 开始删除，直到备份目录不超过上限。
-    ///
-    /// 最新的一份备份和 `protected_paths`（刚创建的安全备份、本次恢复源）永远
-    /// 不删：宁可暂时超出数量或大小上限，也要留下可用的恢复点。
+    /// Keep the latest completed CC Switch snapshot. Unknown files and every
+    /// path needed by an in-progress operation are deliberately preserved.
     fn cleanup_db_backups(
-        backup_file_guard: &BackupFileOperationGuard,
+        _backup_file_guard: &BackupFileOperationGuard,
         dir: &Path,
+        just_published: Option<&Path>,
         protected_paths: &[&Path],
     ) -> Result<(), AppError> {
-        let retain = crate::settings::effective_backup_retain_count();
-        let max_total_bytes = crate::settings::effective_backup_max_total_bytes();
-        let mut backups = match fs::read_dir(dir) {
-            Ok(iter) => iter
-                .filter_map(|entry| entry.ok())
-                .filter(|entry| {
-                    entry
-                        .path()
-                        .extension()
-                        .map(|ext| ext == "db")
-                        .unwrap_or(false)
-                })
-                .map(|entry| {
-                    let metadata = entry.metadata().ok();
-                    let modified = metadata.as_ref().and_then(|m| m.modified().ok());
-                    let len = metadata.map(|m| m.len()).unwrap_or(0);
-                    (entry.path(), modified, len)
-                })
-                .collect::<Vec<_>>(),
-            Err(_) => return Ok(()),
-        };
+        if BACKUP_RETENTION_SUSPENDED.load(Ordering::Acquire) {
+            log::warn!("Database backup retention remains suspended after an incomplete operation");
+            return Ok(());
+        }
+        match fs::symlink_metadata(dir) {
+            Ok(_) => ensure_safe_backup_directory_tree(dir)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(AppError::io(dir, error)),
+        }
 
-        // 最旧的排在前面
-        backups.sort_by_key(|(_, modified, _)| *modified);
-        let newest = backups.last().map(|(path, _, _)| path.clone());
-        let mut kept_count = backups.len();
-        let mut kept_bytes: u64 = backups.iter().map(|(_, _, len)| len).sum();
-
-        for (path, _, len) in &backups {
-            let over_count = kept_count > retain;
-            let over_size = max_total_bytes.is_some_and(|max| kept_bytes > max);
-            if !over_count && !over_size {
-                break;
+        let mut backups = Vec::new();
+        for entry in fs::read_dir(dir).map_err(|error| AppError::io(dir, error))? {
+            let entry = entry.map_err(|error| AppError::io(dir, error))?;
+            let path = entry.path();
+            let Some((generated_at, sequence)) = managed_database_backup_key(&entry.file_name())
+            else {
+                if path.extension().is_some_and(|extension| extension == "db") {
+                    log::warn!("保留名称无法识别的数据库备份: {}", path.display());
+                }
+                continue;
+            };
+            let metadata =
+                fs::symlink_metadata(&path).map_err(|error| AppError::io(&path, error))?;
+            if !metadata.is_file() || is_reparse_or_symlink(&metadata) {
+                log::warn!("保留不安全或无法识别的数据库备份: {}", path.display());
+                continue;
             }
-            if newest.as_ref() == Some(path)
+            let modified = metadata
+                .modified()
+                .map_err(|error| AppError::io(&path, error))?;
+            if modified
+                .duration_since(SystemTime::now())
+                .is_ok_and(|ahead| ahead > std::time::Duration::from_secs(300))
+            {
+                return Err(AppError::Config(format!(
+                    "数据库备份时间异常，暂缓清理: {}",
+                    path.display()
+                )));
+            }
+            backups.push(ManagedDatabaseBackup {
+                path,
+                modified,
+                size: metadata.len(),
+                generated_at,
+                sequence,
+            });
+        }
+
+        if backups.len() <= DATABASE_BACKUP_RETAIN_COUNT {
+            return Ok(());
+        }
+        backups.sort_by(|left, right| {
+            left.modified
+                .cmp(&right.modified)
+                .then_with(|| left.generated_at.cmp(&right.generated_at))
+                .then_with(|| left.sequence.cmp(&right.sequence))
+        });
+
+        // Validate every candidate before deleting any of them. If an entry is
+        // corrupt, unreadable or changes during validation, retain everything.
+        let unchanged = |backup: &ManagedDatabaseBackup| -> Result<(), AppError> {
+            let metadata = fs::symlink_metadata(&backup.path)
+                .map_err(|error| AppError::io(&backup.path, error))?;
+            if !metadata.is_file()
+                || is_reparse_or_symlink(&metadata)
+                || metadata.len() != backup.size
+                || metadata
+                    .modified()
+                    .map_err(|error| AppError::io(&backup.path, error))?
+                    != backup.modified
+            {
+                return Err(AppError::Config(format!(
+                    "数据库备份在检查期间发生变化: {}",
+                    backup.path.display()
+                )));
+            }
+            Ok(())
+        };
+        for backup in &backups {
+            unchanged(backup)?;
+            ensure_no_backup_sidecars(&backup.path)?;
+            Self::validate_completed_database_backup(&backup.path)?;
+            ensure_no_backup_sidecars(&backup.path)?;
+            unchanged(backup)?;
+        }
+
+        // The committed snapshot is authoritative only for its own publication.
+        // An older restore source can be protected independently of the newest snapshot.
+        let keeper = match just_published {
+            Some(published) => backups
+                .iter()
+                .find(|backup| Self::same_existing_backup_path(&backup.path, published))
+                .ok_or_else(|| {
+                    AppError::Config("新数据库备份已变化，暂缓清理旧备份".to_string())
+                })?,
+            None => &backups[backups.len() - 1],
+        };
+        Self::validate_backup_restore_in_memory(&keeper.path, keeper.size)?;
+        unchanged(keeper)?;
+        ensure_no_backup_sidecars(&keeper.path)?;
+        for backup in &backups {
+            if Self::same_existing_backup_path(&backup.path, &keeper.path)
                 || protected_paths
                     .iter()
-                    .any(|protected| Self::same_existing_backup_path(path, protected))
+                    .any(|protected| Self::same_existing_backup_path(&backup.path, protected))
             {
                 continue;
             }
-
-            match Self::remove_backup_file(backup_file_guard, path) {
-                Ok(()) => {
-                    kept_count -= 1;
-                    kept_bytes = kept_bytes.saturating_sub(*len);
-                }
-                Err(err) => log::warn!("删除旧数据库备份失败 {}: {}", path.display(), err),
+            unchanged(keeper)?;
+            ensure_no_backup_sidecars(&keeper.path)?;
+            unchanged(backup)?;
+            ensure_no_backup_sidecars(&backup.path)?;
+            if let Err(error) = fs::remove_file(&backup.path) {
+                log::warn!("删除旧数据库备份失败 {}: {}", backup.path.display(), error);
+                return Err(AppError::io(&backup.path, error));
             }
         }
         Ok(())
     }
 
-    /// 删除一份备份，以及 SQLite 留在它旁边的 `-journal`/`-wal`/`-shm` 文件。
-    /// 这些文件只属于同名的 `.db`；调用方持有备份文件操作锁，没有进行中的备份
-    /// 或恢复会用到它们。`.db` 本身删除失败时（例如正被其他程序打开），旁路
-    /// 文件原样保留。
-    fn remove_backup_file(
-        _backup_file_guard: &BackupFileOperationGuard,
-        path: &Path,
-    ) -> std::io::Result<()> {
-        fs::remove_file(path)?;
-        for suffix in SQLITE_SIDECAR_SUFFIXES {
-            let mut sidecar = path.as_os_str().to_owned();
-            sidecar.push(suffix);
-            let sidecar = PathBuf::from(sidecar);
-            match fs::remove_file(&sidecar) {
-                Ok(()) => {}
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-                Err(err) => {
-                    log::warn!("删除数据库备份旁路文件失败 {}: {}", sidecar.display(), err)
-                }
+    fn validate_completed_database_backup(path: &Path) -> Result<(), AppError> {
+        let connection = Self::open_immutable_backup(path)?;
+        Self::validate_sqlite_integrity(&connection)?;
+        Self::validate_imported_schema(&connection)?;
+        let version = Self::get_user_version(&connection)?;
+        if version > super::SCHEMA_VERSION {
+            return Err(AppError::Config(format!(
+                "数据库备份版本过新，暂缓清理: {} (v{version})",
+                path.display()
+            )));
+        }
+        Ok(())
+    }
+
+    fn open_immutable_backup(path: &Path) -> Result<Connection, AppError> {
+        let mut uri = url::Url::from_file_path(path)
+            .map_err(|_| AppError::Config(format!("无效的数据库备份路径: {}", path.display())))?;
+        uri.query_pairs_mut().append_pair("immutable", "1");
+        Connection::open_with_flags(
+            uri.as_str(),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+                | rusqlite::OpenFlags::SQLITE_OPEN_URI
+                | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(|error| {
+            AppError::Database(format!("无法检查数据库备份 {}: {error}", path.display()))
+        })
+    }
+
+    /// Exercise the restore staging and schema checks in memory only.
+    fn validate_backup_restore_in_memory(path: &Path, size: u64) -> Result<(), AppError> {
+        if size > MAX_RETENTION_RESTORE_CHECK_BYTES {
+            return Err(AppError::Config(format!(
+                "数据库备份过大，暂缓自动清理: {}",
+                path.display()
+            )));
+        }
+        let source = Self::open_immutable_backup(path)?;
+        let mut staging = Connection::open_in_memory()
+            .map_err(|error| AppError::Database(format!("无法暂存数据库备份检查: {error}")))?;
+        // VACUUM and index construction must not spill this rehearsal to the
+        // host's default temporary directory on another drive.
+        staging
+            .pragma_update(None, "temp_store", "MEMORY")
+            .map_err(|error| AppError::Database(format!("无法设置内存暂存: {error}")))?;
+        {
+            let backup = Backup::new(&source, &mut staging)
+                .map_err(|error| AppError::Database(error.to_string()))?;
+            Self::complete_backup(&backup, "验证数据库备份可恢复性")?;
+        }
+        Self::validate_sqlite_integrity(&staging)?;
+        Self::validate_imported_schema(&staging)?;
+        Self::ensure_incremental_auto_vacuum_on_conn(&staging)?;
+        Self::create_tables_on_conn(&staging)?;
+        Self::apply_schema_migrations_on_conn(&staging)?;
+        Self::ensure_model_pricing_seeded_on_conn(&staging)?;
+        Self::validate_restored_schema_columns(&staging)?;
+        Self::validate_sqlite_integrity(&staging)
+    }
+
+    /// Table names alone do not prove an imported database is usable: SQLite
+    /// leaves an existing table unchanged even if it is missing required
+    /// columns. Compare the migrated staging database to a fresh current schema.
+    fn validate_restored_schema_columns(staging: &Connection) -> Result<(), AppError> {
+        let reference = Connection::open_in_memory()
+            .map_err(|error| AppError::Database(format!("无法检查数据库结构: {error}")))?;
+        reference
+            .pragma_update(None, "temp_store", "MEMORY")
+            .map_err(|error| AppError::Database(format!("无法设置内存暂存: {error}")))?;
+        Self::create_tables_on_conn(&reference)?;
+        Self::apply_schema_migrations_on_conn(&reference)?;
+        for table in REQUIRED_DATABASE_TABLES {
+            let expected = Self::get_table_columns(&reference, table)?;
+            let actual = Self::get_table_columns(staging, table)?;
+            let missing: Vec<_> = expected
+                .iter()
+                .filter(|column| !actual.contains(column))
+                .collect();
+            if !missing.is_empty() {
+                return Err(AppError::Config(format!(
+                    "数据库备份缺少恢复所需字段，暂缓清理: {table} ({})",
+                    missing
+                        .iter()
+                        .map(|column| column.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )));
             }
         }
         Ok(())
@@ -821,12 +1340,12 @@ impl Database {
     fn tidy_backup_dir() -> Result<(), AppError> {
         let backup_file_guard = lock_backup_file_operations();
         let backup_dir = get_app_config_dir().join("backups");
-        if !backup_dir.exists() {
+        if !existing_safe_backup_directory_tree(&backup_dir)? {
             return Ok(());
         }
         Self::remove_orphan_backup_temp_files(&backup_file_guard, &backup_dir);
         if crate::settings::effective_backup_max_total_bytes().is_some() {
-            Self::cleanup_db_backups(&backup_file_guard, &backup_dir, &[])?;
+            Self::cleanup_db_backups(&backup_file_guard, &backup_dir, None, &[])?;
         }
         Ok(())
     }
@@ -897,18 +1416,8 @@ impl Database {
     /// from being completed by `create_tables_on_conn`, while allowing a valid
     /// backup whose user-owned configuration tables happen to contain no rows.
     fn validate_imported_schema(conn: &Connection) -> Result<(), AppError> {
-        const REQUIRED_TABLES: &[&str] = &[
-            "providers",
-            "provider_endpoints",
-            "mcp_servers",
-            "prompts",
-            "skills",
-            "skill_repos",
-            "settings",
-        ];
-
         let mut missing = Vec::new();
-        for table in REQUIRED_TABLES {
+        for table in REQUIRED_DATABASE_TABLES {
             if !Self::table_exists(conn, table)? {
                 missing.push(*table);
             }
@@ -1235,33 +1744,83 @@ impl Database {
         Ok(entries)
     }
 
+    #[cfg(windows)]
+    fn stage_restore_source(path: &Path, temp: &NamedTempFile) -> Result<Connection, AppError> {
+        Self::copy_locked_restore_source(path, temp.as_file())?;
+        Connection::open(temp.path()).map_err(|e| AppError::Database(e.to_string()))
+    }
+
+    #[cfg(windows)]
+    fn copy_locked_restore_source(
+        path: &Path,
+        mut target: impl std::io::Write,
+    ) -> Result<(), AppError> {
+        use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+        use windows_sys::Win32::Storage::FileSystem::{
+            FileIdInfo, GetFileInformationByHandleEx, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO,
+            FILE_SHARE_READ,
+        };
+
+        fn open_snapshot(path: &Path) -> Result<fs::File, AppError> {
+            let handle = fs::OpenOptions::new()
+                .read(true)
+                .share_mode(FILE_SHARE_READ)
+                .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+                .open(path)
+                .map_err(|e| AppError::io(path, e))?;
+            let metadata = handle.metadata().map_err(|e| AppError::io(path, e))?;
+            if !metadata.is_file() || is_reparse_or_symlink(&metadata) {
+                return Err(AppError::InvalidInput("Unsafe backup file".to_string()));
+            }
+            Ok(handle)
+        }
+        fn identity(file: &fs::File, path: &Path) -> Result<(u64, [u8; 16]), AppError> {
+            let mut info = FILE_ID_INFO::default();
+            // SAFETY: the borrowed handle is live and the output buffer has the specified size.
+            let ok = unsafe {
+                GetFileInformationByHandleEx(
+                    file.as_raw_handle(),
+                    FileIdInfo,
+                    std::ptr::addr_of_mut!(info).cast(),
+                    std::mem::size_of::<FILE_ID_INFO>() as u32,
+                )
+            };
+            if ok == 0 {
+                return Err(AppError::io(path, std::io::Error::last_os_error()));
+            }
+            Ok((info.VolumeSerialNumber, info.FileId.Identifier))
+        }
+
+        let mut source = open_snapshot(path)?;
+        let source_id = identity(&source, path)?;
+        ensure_no_backup_sidecars(path)?;
+        // Read from the handle holding the write/delete exclusion, never reopen by name to copy.
+        std::io::copy(&mut source, &mut target).map_err(|e| AppError::io(path, e))?;
+        let current = open_snapshot(path)?;
+        if identity(&current, path)? != source_id {
+            return Err(AppError::InvalidInput(
+                "Backup source changed during restore".into(),
+            ));
+        }
+        ensure_no_backup_sidecars(path)?;
+        Ok(())
+    }
+
+    #[cfg(not(windows))]
+    fn stage_restore_source(path: &Path, temp: &NamedTempFile) -> Result<Connection, AppError> {
+        // SQLite's online backup reader participates in the filesystem's locking protocol.
+        let source = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let mut staging = Connection::open(temp.path())?;
+        {
+            let backup = Backup::new(&source, &mut staging)?;
+            Self::complete_backup(&backup, "读取数据库备份")?;
+        }
+        Ok(staging)
+    }
+
     /// Restore database from a backup file. Returns the safety backup ID.
     pub fn restore_from_backup(&self, filename: &str) -> Result<String, AppError> {
         self.restore_from_backup_with_hook(filename, |_| Ok(()))
-    }
-
-    /// Validate that a backup filename is a single normal `.db` filename with no path
-    /// separators, traversal segments, NULs, or (on Windows) drive prefixes / NTFS stream colons.
-    fn validate_backup_filename(filename: &str) -> Result<(), AppError> {
-        let mut components = Path::new(filename).components();
-        let is_single_normal = matches!(
-            (components.next(), components.next()),
-            (Some(std::path::Component::Normal(part)), None) if part == filename
-        );
-        if !is_single_normal
-            || filename.contains("..")
-            || filename.contains('/')
-            || filename.contains('\\')
-            || (cfg!(windows) && filename.contains(':'))
-            || filename.contains('\0')
-            || !filename.ends_with(".db")
-            || filename == ".db"
-        {
-            return Err(AppError::InvalidInput(
-                "Invalid backup filename".to_string(),
-            ));
-        }
-        Ok(())
     }
 
     fn restore_from_backup_with_hook<F>(
@@ -1272,42 +1831,20 @@ impl Database {
     where
         F: FnOnce(Option<&Path>) -> Result<(), AppError>,
     {
-        // Security: validate filename to prevent path traversal and drive-relative paths
-        Self::validate_backup_filename(filename)?;
-
         let backup_file_guard = lock_backup_file_operations();
         let backup_dir = get_app_config_dir().join("backups");
-        let backup_path = backup_dir.join(filename);
-
-        if !backup_path.exists() {
-            return Err(AppError::InvalidInput(format!(
-                "Backup file not found: {filename}"
-            )));
-        }
-
-        // Open read-only before creating the safety backup. `Connection::open`
-        // would recreate a source removed by retention cleanup as an empty DB.
-        let source_conn = Connection::open_with_flags(
-            &backup_path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-        .map_err(|e| AppError::Database(e.to_string()))?;
+        let backup_path = safe_existing_backup_file(&backup_dir, filename)?;
 
         // Stage and fully validate the selected file before touching the live
         // connection. A corrupt/future-schema backup or failed migration must
         // leave the current database unchanged.
-        let temp_file = NamedTempFile::new().map_err(|e| AppError::IoContext {
-            context: "创建数据库恢复暂存文件失败".to_string(),
-            source: e,
-        })?;
-        let mut staging_conn =
-            Connection::open(temp_file.path()).map_err(|e| AppError::Database(e.to_string()))?;
-        {
-            let backup = Backup::new(&source_conn, &mut staging_conn)
-                .map_err(|e| AppError::Database(e.to_string()))?;
-            Self::complete_backup(&backup, "读取数据库备份")?;
-        }
-        drop(source_conn);
+        let temp_file = crate::data_paths::ensure_temp_dir()
+            .and_then(NamedTempFile::new_in)
+            .map_err(|e| AppError::IoContext {
+                context: "创建数据库恢复暂存文件失败".to_string(),
+                source: e,
+            })?;
+        let staging_conn = Self::stage_restore_source(&backup_path, &temp_file)?;
 
         Self::validate_sqlite_integrity(&staging_conn)?;
         Self::validate_imported_schema(&staging_conn)?;
@@ -1319,19 +1856,31 @@ impl Database {
 
         // Keep one main-DB guard across the safety snapshot and final apply so
         // the safety file exactly represents the state being replaced.
-        let safety_backup = {
+        let mut safety_backup = {
             let mut main_conn = lock_conn!(self.conn);
-            let safety_backup = Self::backup_database_file_from_conn(
+            let safety_backup = Self::backup_database_file_from_conn_with_hook(
                 &backup_file_guard,
                 &main_conn,
-                &[backup_path.as_path()],
-            )?;
-            before_replace(safety_backup.as_deref())?;
+                |_, _| Ok(()),
+            )
+            .map_err(suspend_retention_on_backup_error)?;
+            before_replace(safety_backup.as_ref().map(|backup| backup.path.as_path()))?;
             self.replace_from_staging(&staging_conn, &mut main_conn, "恢复主数据库")?;
             safety_backup
         };
+        // The source and safety snapshots remain untouched until replacement
+        // succeeds; after that only the new safety snapshot needs protection.
+        if let Some(backup) = &mut safety_backup {
+            Self::cleanup_after_published_backup(&backup_file_guard, backup, &[]);
+        }
         let safety_id = safety_backup
-            .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().to_string()))
+            .as_ref()
+            .and_then(|backup| {
+                backup
+                    .path
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().to_string())
+            })
             .unwrap_or_default();
 
         log::info!("Database restored from backup: {filename}, safety backup: {safety_id}");
@@ -1340,8 +1889,7 @@ impl Database {
 
     /// Rename a backup file. Returns the new filename.
     pub fn rename_backup(old_filename: &str, new_name: &str) -> Result<String, AppError> {
-        // Validate old filename (path traversal, drive prefix, + .db suffix)
-        Self::validate_backup_filename(old_filename)?;
+        validate_backup_filename(old_filename, false)?;
 
         // Clean new name
         let trimmed = new_name.trim();
@@ -1364,36 +1912,27 @@ impl Database {
             ));
         }
 
-        // Prevent path traversal, drive-relative colons, and NUL bytes in new name
-        if name_part.contains("..")
-            || name_part.contains('/')
-            || name_part.contains('\\')
-            || name_part.contains(':')
-            || name_part.contains('\0')
-        {
+        let new_filename = format!("{name_part}.db");
+        validate_backup_filename(&new_filename, true)?;
+        if managed_database_backup_key(OsStr::new(&new_filename)).is_some() {
             return Err(AppError::InvalidInput(
-                "Invalid characters in new name".to_string(),
+                "The automatic backup naming format is reserved".to_string(),
             ));
         }
 
-        let new_filename = format!("{name_part}.db");
-        Self::validate_backup_filename(&new_filename)?;
-
         let _backup_file_guard = lock_backup_file_operations();
         let backup_dir = get_app_config_dir().join("backups");
-        let old_path = backup_dir.join(old_filename);
+        let old_path = safe_existing_backup_file(&backup_dir, old_filename)?;
         let new_path = backup_dir.join(&new_filename);
 
-        if !old_path.exists() {
-            return Err(AppError::InvalidInput(format!(
-                "Backup file not found: {old_filename}"
-            )));
-        }
-
-        if new_path.exists() {
-            return Err(AppError::InvalidInput(format!(
-                "A backup named '{new_filename}' already exists"
-            )));
+        match fs::symlink_metadata(&new_path) {
+            Ok(_) => {
+                return Err(AppError::InvalidInput(format!(
+                    "A backup named '{new_filename}' already exists"
+                )))
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(AppError::io(&new_path, error)),
         }
 
         fs::rename(&old_path, &new_path).map_err(|e| AppError::io(&old_path, e))?;
@@ -1403,19 +1942,11 @@ impl Database {
 
     /// Delete a backup file permanently.
     pub fn delete_backup(filename: &str) -> Result<(), AppError> {
-        // Validate filename (path traversal, drive prefix, + .db suffix)
-        Self::validate_backup_filename(filename)?;
+        let _backup_file_guard = lock_backup_file_operations();
+        let backup_dir = get_app_config_dir().join("backups");
+        let backup_path = safe_existing_backup_file(&backup_dir, filename)?;
 
-        let backup_file_guard = lock_backup_file_operations();
-        let backup_path = get_app_config_dir().join("backups").join(filename);
-        if !backup_path.exists() {
-            return Err(AppError::InvalidInput(format!(
-                "Backup file not found: {filename}"
-            )));
-        }
-
-        Self::remove_backup_file(&backup_file_guard, &backup_path)
-            .map_err(|e| AppError::io(&backup_path, e))?;
+        fs::remove_file(&backup_path).map_err(|e| AppError::io(&backup_path, e))?;
         log::info!("Deleted backup: {filename}");
         Ok(())
     }

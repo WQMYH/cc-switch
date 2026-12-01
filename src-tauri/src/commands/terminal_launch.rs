@@ -504,7 +504,7 @@ fn codex_terminal_launch(
     let mut overrides = plan.overrides;
     let mut cleanup = Vec::new();
     if let Some(catalog) = plan.catalog {
-        let path = unique_temp_path("codex_catalog", "json");
+        let path = unique_temp_path("codex_catalog", "json")?;
         std::fs::write(&path, catalog).map_err(|e| format!("写入临时模型目录失败: {e}"))?;
         overrides.push(codex_terminal::catalog_override(&path.to_string_lossy()));
         cleanup.push(path);
@@ -621,7 +621,7 @@ fn claude_terminal_launch(
     provider_name: &str,
     drops: &crate::services::provider::SwitchDrops,
 ) -> Result<ProviderLaunch, String> {
-    let config_file = unique_temp_path(&format!("claude_{provider_id}"), "json");
+    let config_file = unique_temp_path(&format!("claude_{provider_id}"), "json")?;
     write_claude_config(&config_file, env_vars, provider_name, drops)?;
     let config_name = config_file
         .file_name()
@@ -923,18 +923,20 @@ const AGY_MODEL_BATCH_VAR: &str = "CC_SWITCH_AGY_MODEL";
 const LAUNCH_ENV_PREFIX: &str = "CC_SWITCH_LAUNCH_ENV_";
 
 /// 同一进程里连开几个终端也不会撞名。
-fn unique_temp_path(stem: &str, ext: &str) -> PathBuf {
+fn unique_temp_path(stem: &str, ext: &str) -> Result<PathBuf, String> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static SEQ: AtomicU64 = AtomicU64::new(0);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.subsec_nanos())
         .unwrap_or_default();
-    std::env::temp_dir().join(format!(
+    let temp_dir = crate::data_paths::ensure_temp_dir()
+        .map_err(|e| format!("创建 CC Switch 临时目录失败: {e}"))?;
+    Ok(temp_dir.join(format!(
         "{stem}_{}_{nanos:x}{}.{ext}",
         std::process::id(),
         SEQ.fetch_add(1, Ordering::Relaxed)
-    ))
+    )))
 }
 
 /// 写只有本人能读、写、执行的启动脚本（0700）：脚本里可能带代理的账号密码，Linux 的 `/tmp`
@@ -1124,8 +1126,8 @@ fn write_unix_launcher(
     use std::os::unix::fs::PermissionsExt;
 
     let shell = get_user_shell();
-    let script_file = unique_temp_path("cc_switch_launcher", "sh");
-    let env_file = unique_temp_path("cc_switch_launch_env", "sh");
+    let script_file = unique_temp_path("cc_switch_launcher", "sh")?;
+    let env_file = unique_temp_path("cc_switch_launch_env", "sh")?;
     let env_content = unix_launch_env_file(launch);
     let has_env = !env_content.is_empty();
     if has_env {
@@ -1512,10 +1514,12 @@ fn launch_macos_warp(script_file: &std::path::Path) -> Result<(), String> {
     //
     // 1. script_file's name ends up with .sh, so Warp would open the file rather than execute it
     // 2. script_file has no execution permission, so we need to add one more indirection
+    let temp_dir = crate::data_paths::ensure_temp_dir()
+        .map_err(|e| format!("创建 CC Switch 临时目录失败: {e}"))?;
     let mut second_script_file = tempfile::Builder::new()
         .disable_cleanup(true)
         .permissions(std::fs::Permissions::from_mode(0o755))
-        .tempfile()
+        .tempfile_in(temp_dir)
         .map_err(|e| format!("Failed to create temporary script file: {e}"))?;
 
     writeln!(
@@ -1640,7 +1644,7 @@ fn launch_windows_terminal(launch: &ProviderLaunch, cwd: Option<&Path>) -> Resul
     let preferred = crate::settings::get_preferred_terminal();
     let terminal = preferred.as_deref().unwrap_or("cmd");
 
-    let bat_file = unique_temp_path("cc_switch_launcher", "bat");
+    let bat_file = unique_temp_path("cc_switch_launcher", "bat")?;
     let (cwd_command, cwd_env) = build_windows_cwd_command(cwd);
     let mut launch_env: Vec<(String, String)> = cwd_env
         .map(|value| (WINDOWS_CWD_ENV.to_string(), value))
@@ -2171,7 +2175,7 @@ fn launch_terminal_with_script(
 ) -> Result<(), String> {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     let (script_file, script_content) = {
-        let file = unique_temp_path(&format!("cc_switch_{label}"), "sh");
+        let file = unique_temp_path(&format!("cc_switch_{label}"), "sh")?;
         let content = build_running_unix_script(&file, command_line, label, exit_file, proxy_env);
         (file, content)
     };
@@ -2252,7 +2256,7 @@ fn launch_terminal_with_script(
         let preferred = crate::settings::get_preferred_terminal();
         let terminal = preferred.as_deref().unwrap_or("cmd");
 
-        let bat_file = unique_temp_path(&format!("cc_switch_{label}"), "bat");
+        let bat_file = unique_temp_path(&format!("cc_switch_{label}"), "bat")?;
         let content = build_running_windows_bat(command_line, label, exit_file, proxy_env);
         std::fs::write(&bat_file, &content).map_err(|e| format!("写入批处理文件失败: {e}"))?;
 
@@ -2375,7 +2379,7 @@ mod tests {
         // 用户名带 `&`、`(`、`)`、`%` 等字符时（agy 安装目录随之带上），`cmd /K "<路径>"` 会
         // 被 cmd 剥引号切开（#10067 的同类问题）。路径必须多包一层双引号、经 `^` 转义后由
         // raw_arg 原样拼进命令行，并经环境变量传给终端，外层与内层 `cmd` 都不会提前展开 `%`。
-        let program = r"C:\Users\Name With (Space) & 100% ^caret!\agy.exe";
+        let program = r"C:\Users\example With (Space) & 100% ^caret!\agy.exe";
         let command = cmd_terminal_command(program, &["--model", "a & b"]);
 
         let args: Vec<String> = command
@@ -2448,7 +2452,7 @@ mod tests {
     #[cfg(target_os = "windows")]
     #[test]
     fn powershell_terminal_command_runs_programs_under_special_char_paths() {
-        let program = r"C:\Users\Name (With) & %PATH% 'quote' ^caret!\agy.exe";
+        let program = r"C:\Users\example (With) & %PATH% 'quote' ^caret!\agy.exe";
         let command = powershell_terminal_command(program, &["--arg", "a'b"]);
         let args: Vec<String> = command
             .get_args()
@@ -2502,7 +2506,7 @@ mod tests {
     #[cfg(target_os = "windows")]
     #[test]
     fn wt_terminal_command_escapes_special_char_paths() {
-        let with_space = r"C:\Users\Name (With) & 100% ^caret!\agy.exe";
+        let with_space = r"C:\Users\example (With) & 100% ^caret!\agy.exe";
         let cmd_space = wt_terminal_command(with_space, &[]);
         let args_space: Vec<String> = cmd_space
             .get_args()
@@ -2521,7 +2525,7 @@ mod tests {
             ]
         );
 
-        let no_space = r"C:\Users\a&b(c)%d@^!\agy.exe";
+        let no_space = r"C:\Users\example(c)%d@^!\bin&agy.exe";
         let cmd_nospace = wt_terminal_command(no_space, &[]);
         let args_nospace: Vec<String> = cmd_nospace
             .get_args()
@@ -3268,7 +3272,7 @@ mod tests {
         );
 
         // cmd 按控制台代码页解码 .bat，非 ASCII 路径经环境变量中转（#8034）。
-        let path = r"C:\Users\林增文\项目";
+        let path = r"C:\Users\张三\项目";
         let (command, env) = build_windows_cwd_command_str(path);
         assert!(command.is_ascii());
         assert_eq!(

@@ -68,7 +68,7 @@ Antigravity third-party cards now switch like Claude Code: switching writes an E
 
 ### Fixed
 
-- **Windows Tool Installs under Temp Paths with Spaces and Parentheses** (889e3f94b, refs #10067): The temporary install script runs as `cmd /D /V:OFF /S /C ""%CC_SWITCH_LIFECYCLE_SCRIPT%""`, so a home directory such as `C:\Users\A (B)` no longer splits the path at the first space.
+- **Windows Tool Installs under Temp Paths with Spaces and Parentheses** (889e3f94b, refs #10067): The temporary install script runs as `cmd /D /V:OFF /S /C ""%CC_SWITCH_LIFECYCLE_SCRIPT%""`, so a home directory such as `C:\Users\example (B)` no longer splits the path at the first space.
 - **Codex Tool Turns to Fable 5.2 Rejected Locally** (4eba7b37b, refs #10070): `claude-fable-5-2` joins `accepts_unsigned_tool_history`, so a turn after a tool call without signed thinking is forwarded with `thinking: adaptive` instead of failing with `cc_switch_invalid_request`. Dated snapshots such as `fable-5-20260609` keep the local rejection.
 - **agy Ignored the Global Proxy** (2212741fc, refs #10071): Background agy runs (`/usage`, `agy models`) get the global proxy as `HTTPS_PROXY` / `HTTP_PROXY`, including SOCKS5 (`socks5h` is rewritten to `socks5`), plus a loopback `NO_PROXY` only when none is set. The `/usage` run, rebuilt without it in #10062, uses `background_command` again.
 - **agy.exe from the Antigravity Desktop Installer** (ab96ccbfe, refs #10105): Windows probes `%USERPROFILE%\.gemini\bin` after the install.ps1 directory, for the Auth Center login terminal, background quota and model listing, and the Apps page.

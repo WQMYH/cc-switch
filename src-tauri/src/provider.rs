@@ -810,6 +810,10 @@ pub struct UniversalProviderApps {
     pub codex: bool,
     #[serde(default)]
     pub gemini: bool,
+    #[serde(default)]
+    pub qoder: bool,
+    #[serde(default)]
+    pub dsh: bool,
 }
 
 /// Claude 模型配置
@@ -861,6 +865,10 @@ pub struct UniversalProviderModels {
     pub codex: Option<CodexModelConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gemini: Option<GeminiModelConfig>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub qoder: Option<CodexModelConfig>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dsh: Option<CodexModelConfig>,
 }
 
 /// 统一供应商（跨应用共享配置）
@@ -1842,6 +1850,23 @@ mod tests {
     }
 
     #[test]
+    fn dsh_usage_reads_official_provider_options() {
+        let provider = provider_with(json!({
+            "options": {
+                "apiKey": "fixture-deepseek-key",
+                "baseURL": "https://api.deepseek.com"
+            }
+        }));
+        assert_eq!(
+            provider.resolve_usage_credentials(&AppType::Dsh),
+            (
+                "https://api.deepseek.com".into(),
+                "fixture-deepseek-key".into(),
+            ),
+        );
+    }
+
+    #[test]
     fn resolve_credentials_gemini_env_with_google_fallback() {
         let p = provider_with(json!({
             "env": {
@@ -2020,5 +2045,73 @@ mod tests {
             p.resolve_usage_credentials(&AppType::Claude),
             (String::new(), String::new())
         );
+    }
+
+    #[test]
+    fn zcode_provider_config_preserves_extra_top_level_fields() {
+        // Regression for review P2-2: importing a live ZCode provider that
+        // contains extra top-level fields (e.g. "priority", "tags") must not
+        // drop them through deserialize → re-serialize round-trip.
+        let live = json!({
+            "name": "Test",
+            "kind": "anthropic",
+            "options": {
+                "baseURL": "https://api.example.com",
+                "apiKey": "sk-xxx",
+                "customHeader": "val"
+            },
+            "enabled": false,
+            "source": "preset",
+            "models": {},
+            "priority": 300,
+            "tags": ["production", "internal"]
+        });
+
+        let parsed: super::ZCodeProviderConfig =
+            serde_json::from_value(live).expect("deserialize ZCodeProviderConfig");
+        let reserialized = serde_json::to_value(&parsed).expect("re-serialize ZCodeProviderConfig");
+
+        // Extra top-level fields preserved via #[serde(flatten)]
+        assert_eq!(reserialized["priority"], json!(300));
+        assert_eq!(reserialized["tags"], json!(["production", "internal"]));
+        // Extra options field preserved via options #[serde(flatten)]
+        assert_eq!(reserialized["options"]["customHeader"], json!("val"));
+        // Known fields still intact
+        assert_eq!(reserialized["enabled"], json!(false));
+        assert_eq!(reserialized["source"], json!("preset"));
+        assert_eq!(
+            reserialized["options"]["baseURL"],
+            json!("https://api.example.com")
+        );
+    }
+}
+
+#[cfg(test)]
+mod dsh_tree_legacy_tests {
+    use super::*;
+
+    #[test]
+    fn dsh_tree_preserves_legacy_qoder_fields_without_projecting_them() {
+        let mut provider = UniversalProvider::new(
+            "legacy".into(),
+            "Legacy".into(),
+            "custom".into(),
+            "https://fixture.invalid/v1".into(),
+            "fixture".into(),
+        );
+        provider.apps.qoder = true;
+        provider.models.qoder = Some(CodexModelConfig {
+            model: Some("saved-qoder-model".into()),
+            ..Default::default()
+        });
+        let saved = serde_json::to_value(&provider).unwrap();
+        let restored: UniversalProvider = serde_json::from_value(saved.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&restored).unwrap(), saved);
+        assert!(restored.apps.qoder);
+        assert_eq!(
+            restored.models.qoder.as_ref().unwrap().model.as_deref(),
+            Some("saved-qoder-model")
+        );
+        assert!(restored.to_codex_provider().is_none());
     }
 }

@@ -24,7 +24,7 @@ pub fn init_app_config_dir(dir: PathBuf) {
 
 /// 获取默认应用配置目录（不会 panic）
 fn default_app_config_dir() -> PathBuf {
-    crate::config::get_home_dir().join(".cc-switch")
+    crate::data_paths::app_dir()
 }
 
 /// 获取应用配置目录（优先使用初始化时写入的值；不会 panic）
@@ -245,9 +245,19 @@ mod tests {
 
     #[test]
     fn test_crash_log_path() {
-        let path = get_crash_log_path();
-        assert!(path.ends_with("crash.log"));
-        assert!(path.to_string_lossy().contains(".cc-switch"));
+        if !crate::sync_utils::in_isolated_process("panic_hook::tests::test_crash_log_path") {
+            return;
+        }
+
+        let home = PathBuf::from(std::env::var_os("CC_SWITCH_TEST_HOME").unwrap());
+        assert_eq!(
+            get_crash_log_path(),
+            home.join(".cc-switch").join("crash.log")
+        );
+
+        let configured = home.join("selected-data").join("app");
+        init_app_config_dir(configured.clone());
+        assert_eq!(get_crash_log_path(), configured.join("crash.log"));
     }
 
     #[test]

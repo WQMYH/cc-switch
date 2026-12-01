@@ -476,7 +476,7 @@ describe("CodexOAuthSection", () => {
       />,
     );
 
-    const accountPlaceholder = screen.getByText("请选择登录方式");
+    const accountPlaceholder = screen.getByText("选择一个 ChatGPT 账号");
     expect(accountPlaceholder.parentElement).toHaveClass(
       "text-sm",
       "font-normal",

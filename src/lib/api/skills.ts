@@ -15,6 +15,7 @@ export type AppType =
   | "mcode"
   | "kimi"
   | "dsh"
+  | "zcode"
   | "agy"
   | "omp"
   | "copilot"

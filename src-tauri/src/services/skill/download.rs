@@ -212,7 +212,7 @@ impl SkillService {
         // Exercise the real install/update flow without network access in unit tests.
         #[cfg(test)]
         if let Some(fixture) = &self.repo_fixture {
-            let temp_dir = tempfile::tempdir()?;
+            let temp_dir = tempfile::tempdir_in(crate::data_paths::ensure_temp_dir()?)?;
             Self::copy_dir_recursive(fixture, temp_dir.path())?;
             return Ok((temp_dir, repo.branch.clone()));
         }
@@ -492,7 +492,7 @@ impl SkillService {
         // 不能只信 Content-Length（可以撒谎或缺失），必须按实际收到的字节数算。
         // 归档写进匿名临时文件（关闭即删，失败路径也不留残留），内存只占一个块。
         let mut response = response;
-        let mut body = std::io::BufWriter::new(tempfile::tempfile()?);
+        let mut body = std::io::BufWriter::new(tempfile::tempfile_in(crate::data_paths::ensure_temp_dir()?)?);
         let mut received: u64 = 0;
         while let Some(chunk) = timeout(DOWNLOAD_STALL_TIMEOUT, response.chunk())
             .await
@@ -523,7 +523,7 @@ impl SkillService {
     ) -> Result<tempfile::TempDir> {
         let file = self.download_archive_file(url, token).await?;
         tokio::task::spawn_blocking(move || -> Result<tempfile::TempDir> {
-            let temp_dir = tempfile::tempdir()?;
+            let temp_dir = tempfile::tempdir_in(crate::data_paths::ensure_temp_dir()?)?;
             let archive = Self::open_downloaded_archive(file)?;
             Self::extract_repo_archive(archive, temp_dir.path())?;
             Ok(temp_dir)

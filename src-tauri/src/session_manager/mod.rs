@@ -184,8 +184,16 @@ pub fn load_messages(provider_id: &str, source_path: &str) -> Result<Vec<Session
         "omp" => omp::load_messages(path),
         "copilot" => copilot::load_messages(path),
         "codebuddy" => codebuddy::load_messages(path),
-        "dsh" => dsh::load_messages(path),
-        "workbuddy" => workbuddy::load_messages(path),
+        "dsh" => {
+            let (_, source) =
+                content::resolve_under_roots(provider_id, path, &dsh::session_roots())?;
+            dsh::load_messages(&source)
+        }
+        "workbuddy" => {
+            let (_, source) =
+                content::resolve_under_roots(provider_id, path, &workbuddy::session_roots())?;
+            workbuddy::load_messages(&source)
+        }
         _ => Err(format!("Unsupported provider: {provider_id}")),
     }
 }
@@ -387,6 +395,15 @@ where
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn dsh_message_loader_rejects_a_session_outside_its_root() {
+        let outside = tempdir().expect("outside directory");
+        let source = outside.path().join("session.v1.jsonl");
+        std::fs::write(&source, "{\"type\":\"session\"}\n").expect("write fixture");
+
+        assert!(load_messages("dsh", source.to_str().unwrap()).is_err());
+    }
 
     #[test]
     fn index_reuses_a_fresh_scan_once_and_preserves_incomplete_providers() {

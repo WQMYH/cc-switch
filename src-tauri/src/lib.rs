@@ -15,7 +15,13 @@ mod codex_rollout_file;
 mod codex_state_db;
 mod commands;
 mod config;
+mod config_directory;
 mod copilot_config;
+#[cfg(windows)]
+mod data_migration;
+mod data_paths;
+#[cfg(windows)]
+mod data_permissions;
 mod copilot_vscode;
 mod database;
 mod deeplink;
@@ -435,8 +441,21 @@ fn handle_second_instance(app: &tauri::AppHandle, args: Vec<String>) {
     static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _serial = SERIAL.lock_recover();
     log::debug!("Args count: {}", args.len());
-    for (i, arg) in args.iter().enumerate() {
-        log::debug!("  arg[{i}]: {}", url_for_log(arg));
+
+    #[cfg(target_os = "windows")]
+    if !matches!(
+        crate::data_paths::second_instance_storage_conflict(&args),
+        Ok(false)
+    ) {
+        app.dialog()
+            .message(
+                "已有 CC Switch 实例正在使用其他数据目录。请先退出当前实例，再使用指定目录启动。",
+            )
+            .title("CC Switch")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::Ok)
+            .blocking_show();
+        return;
     }
 
     if crate::lightweight::is_lightweight_mode() {
@@ -468,6 +487,10 @@ fn handle_second_instance(app: &tauri::AppHandle, args: Vec<String>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if let Err(error) = data_paths::prepare() {
+        data_paths::report_startup_error(error);
+        std::process::exit(1);
+    }
     // 设置 panic hook，在应用崩溃时记录日志到 <app_config_dir>/crash.log（默认 ~/.cc-switch/crash.log）
     panic_hook::setup_panic_hook();
 
@@ -532,11 +555,27 @@ pub fn run() {
         });
     }
 
+    #[cfg(windows)]
+    let builder = builder.plugin(
+        tauri::plugin::Builder::<_, ()>::new("data-migration")
+            .setup(|_, _| {
+                if !readonly_provider_preview() {
+                    data_paths::ensure_storage_ready()?;
+                    data_migration::migrate()?;
+                }
+                Ok(())
+            })
+            .build(),
+    );
+
     let builder = builder
         // 注册 deep-link 插件（处理 macOS AppleEvent 和其他平台的深链接）
         .plugin(tauri_plugin_deep_link::init())
         // 拦截窗口关闭：根据设置决定是否最小化到托盘
         .on_window_event(|window, event| {
+            if readonly_provider_preview() {
+                return;
+            }
             // 托盘面板自己处理关闭（只隐藏），不走主窗口的「最小化到托盘 / 退出」
             if window.label() == tray_panel::PANEL_LABEL {
                 return;
@@ -575,6 +614,7 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(
             tauri_plugin_window_state::Builder::default()
+                .with_state_dir(data_paths::tauri_dir())
                 .with_state_flags(window_state_flags())
                 .with_denylist(&[tray_panel::PANEL_LABEL])
                 .build(),
@@ -583,7 +623,25 @@ pub fn run() {
             let _ = rustls::crypto::ring::default_provider().install_default();
 
             // 预先刷新 Store 覆盖配置，确保后续路径读取正确（日志/数据库等）
-            app_store::refresh_app_config_dir_override(app.handle());
+            app_store::refresh_app_config_dir_override(app.handle())?;
+            if readonly_provider_preview() {
+                // Show the real managed catalog without startup migrations, takeover or sync.
+                let state = AppState::new(Arc::new(Database::open_preview()?));
+                app.manage(commands::CodexOAuthState(state.codex_oauth_manager.clone()));
+                app.manage(commands::CopilotAuthState(Arc::new(tokio::sync::RwLock::new(
+                    crate::proxy::providers::copilot_auth::CopilotAuthManager::new(crate::config::get_app_config_dir()),
+                ))));
+                app.manage(commands::XaiOAuthState(Arc::new(tokio::sync::RwLock::new(
+                    crate::proxy::providers::xai_oauth_auth::XaiOAuthManager::new(crate::config::get_app_config_dir()),
+                ))));
+                app.manage(state);
+                if let Some(window) = app.get_webview_window("main") {
+                    window.set_title("CC Switch · 供应商复用初验（只读）")?;
+                    window.show()?;
+                    window.set_focus()?;
+                }
+                return Ok(());
+            }
             panic_hook::init_app_config_dir(crate::config::get_app_config_dir());
 
             // 初始化日志（输出到 <app_config_dir>/logs/cc-switch.log）
@@ -632,7 +690,7 @@ pub fn run() {
 
             // 首次读取覆盖路径时 logger 尚未可用；此处重放一次，
             // 让 Store 损坏或路径无效等启动警告能够真正落盘。
-            let _ = app_store::refresh_app_config_dir_override(app.handle());
+            app_store::refresh_app_config_dir_override(app.handle())?;
 
             #[cfg(target_os = "windows")]
             set_windows_app_user_model_id(app.handle());
@@ -1279,7 +1337,7 @@ pub fn run() {
             #[cfg(target_os = "linux")]
             {
                 tray_builder =
-                    tray_builder.temp_dir_path(app.path().app_cache_dir()?.join("tray-icon"));
+                    tray_builder.temp_dir_path(data_paths::cache_dir().join("tray-icon"));
             }
 
             let _tray = tray_builder.build(app)?;
@@ -1577,7 +1635,8 @@ pub fn run() {
 
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler({
+            let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
             commands::get_providers,
             commands::get_unreadable_providers,
             commands::get_current_provider,
@@ -1597,6 +1656,8 @@ pub fn run() {
             commands::ensure_grokbuild_official_provider,
             commands::get_config_status,
             commands::get_config_dir,
+            commands::get_default_config_dir,
+            commands::detect_config_directories,
             commands::open_config_folder,
             commands::pick_directory,
             commands::open_external,
@@ -1706,6 +1767,7 @@ pub fn run() {
             commands::remove_custom_endpoint,
             // app_config_dir override via Store
             commands::get_app_config_dir_override,
+            commands::get_default_app_config_dir,
             commands::set_app_config_dir_override,
             // provider sort order management
             commands::update_providers_sort_order,
@@ -1945,6 +2007,8 @@ pub fn run() {
             commands::get_claude_login_switch,
             commands::kimi_oauth_status,
             commands::dsh_account_status,
+            commands::activate_dsh_oauth_provider,
+            commands::get_dsh_oauth_route_status,
             commands::dsh_account_sign_out,
             commands::dsh_account_login_start,
             commands::dsh_account_login_poll,
@@ -1983,13 +2047,40 @@ pub fn run() {
             commands::delete_daily_memory_file,
             commands::search_daily_memory_files,
             commands::open_workspace_directory,
-        ]);
+          ];
+          move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
+            if readonly_provider_preview() && (
+                !readonly_preview_command(invoke.message.command())
+                || (matches!(invoke.message.command(), "auth_list_accounts" | "auth_get_status")
+                    && !matches!(invoke.message.payload(), tauri::ipc::InvokeBody::Json(body)
+                        if body.get("authProvider").and_then(serde_json::Value::as_str) == Some("codex_oauth")))
+            ) {
+                invoke.resolver.reject("READONLY_PREVIEW_NO_SIDE_EFFECTS");
+                return true;
+            }
+            handler(invoke)
+          }
+        });
 
-    let app = builder
-        .build(tauri::generate_context!())
-        .expect("error while running tauri application");
+    let context = tauri::generate_context!();
+    #[cfg(windows)]
+    let mut context = context;
+    #[cfg(windows)]
+    for window in &mut context.config_mut().app.windows {
+        window.data_directory = Some(data_paths::webview_dir());
+    }
+    let app = match builder.build(context) {
+        Ok(app) => app,
+        Err(error) => {
+            data_paths::report_startup_error(error);
+            std::process::exit(1);
+        }
+    };
 
     app.run(|app_handle, event| {
+        if readonly_provider_preview() {
+            return;
+        }
         // 处理退出请求（所有平台）
         if let RunEvent::ExitRequested { api, code, .. } = &event {
             match classify_exit_request(*code) {
@@ -2407,6 +2498,45 @@ enum ExitRequestAction {
 }
 
 /// 收到过重启请求。重启时 Tauri 也会发 `RunEvent::Exit`，靠它跳过系统终止那条清理。
+pub(crate) fn readonly_provider_preview() -> bool {
+    cfg!(debug_assertions)
+        && std::env::var_os("CC_SWITCH_READONLY_PREVIEW").as_deref()
+            == Some(std::ffi::OsStr::new("1"))
+}
+
+fn readonly_preview_command(command: &str) -> bool {
+    matches!(
+        command,
+        "get_providers"
+            | "queryProviderUsage"
+            | "get_current_provider"
+            | "get_settings"
+            | "get_app_config_dir_override"
+            | "get_default_app_config_dir"
+            | "get_init_error"
+            | "get_custom_icons"
+            | "get_proxy_status"
+            | "get_proxy_config"
+            | "get_proxy_config_for_app"
+            | "get_app_mode"
+            | "get_app_mode_config"
+            | "get_startup_attach_failures"
+            | "get_app_modes"
+            | "get_usage_cache"
+            | "get_profile_list"
+            | "list_profiles"
+            | "provider_editor_view"
+            | "get_common_config_snippet"
+            | "get_config_snippet"
+            | "auth_list_accounts"
+            | "auth_get_status"
+            | "copilot_list_accounts"
+            | "get_app_config_dir"
+            | "is_portable_mode"
+            | "get_tool_versions"
+    )
+}
+
 static RESTART_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 fn classify_exit_request(code: Option<i32>) -> ExitRequestAction {
@@ -2597,6 +2727,25 @@ mod tests {
         assert!(after.rlim_cur >= expected);
         assert!(after.rlim_cur >= before.rlim_cur);
         assert_eq!(after.rlim_max, before.rlim_max);
+    }
+
+    #[test]
+    fn preview_allows_catalog_but_not_accounts_models_or_configuration_changes() {
+        assert!(super::readonly_preview_command("get_providers"));
+        assert!(super::readonly_preview_command("queryProviderUsage"));
+        for command in [
+            "save_settings",
+            "switch_provider",
+            "auth_start_login",
+            "native_application_status",
+            "native_application_select_provider",
+            "get_codex_oauth_models",
+            "stream_check_provider",
+            "install_cli",
+            "auth_remove_account",
+        ] {
+            assert!(!super::readonly_preview_command(command), "{command}");
+        }
     }
 
     #[test]

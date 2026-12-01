@@ -310,7 +310,8 @@
     "formSubtitleStack": "{{app}}（集約モード）",
     "editCurrentNoticeFile": "使用中のプロバイダーです。保存するとすぐに",
     "editCurrentNoticeFileEnd": " に書き込まれ、次のリクエストから反映されます。",
-    "editCurrentNotice": "使用中のプロバイダーです。保存するとすぐに反映され、次のリクエストから新しい設定が使われます。"
+    "editCurrentNotice": "使用中のプロバイダーです。保存するとすぐに反映され、次のリクエストから新しい設定が使われます。",
+    "nativeAccountManaged": "ローカルの接続設定を検出しました。ログイン状態、アカウントの切り替えと編集は {{app}} で管理します。"
   },
   "claudeCode": {
     "needsRouting": "ルーティングが必要"
@@ -620,7 +621,7 @@
     "backupId": "バックアップ ID",
     "backupManager": {
       "title": "データベースバックアップ",
-      "description": "以前の状態に復元するための自動データベーススナップショット",
+      "description": "CC Switch が作成したデータベースバックアップは、最新の 1 件のみ保持します。名前を変更したファイルや識別できないファイルは、自動クリーンアップ時も保持します。",
       "empty": "バックアップはまだありません",
       "restore": "復元",
       "restoring": "復元中...",
@@ -629,8 +630,8 @@
       "restoreSuccess": "復元成功！安全バックアップが作成されました",
       "restoreFailed": "復元に失敗しました",
       "safetyBackupId": "安全バックアップID",
-      "intervalLabel": "自動バックアップ間隔",
-      "retainLabel": "バックアップ保持数",
+      "intervalLabel": "データベースの自動バックアップ間隔",
+      "retainLabel": "Hermes と OpenClaw の設定バックアップ保持数",
       "maxTotalLabel": "バックアップ合計サイズ上限",
       "maxTotalUnlimited": "無制限",
       "maxTotalHint": "既定では無制限です。設定すると、バックアップフォルダーがこのサイズを超えたときに、古いバックアップから削除します。最新のバックアップと復元で使用中のバックアップは常に保持するため、1 つのバックアップが上限より大きい場合は、フォルダーが上限を超えたままになることがあります。次回のバックアップ時または毎日のメンテナンス時に適用されます。",
@@ -1239,6 +1240,69 @@
         "invalidResponse": "サービスが無効なデータを返しました",
         "unavailable": "サービスからデータを取得できません"
       }
+    },
+    "detectConfigDirectories": "ディレクトリを検出",
+    "currentConfigDirectory": "CC Switch が現在使用しているディレクトリ",
+    "configDirectorySourceCurrent": "現在の設定",
+    "configDirectorySourceDefault": "既定の場所",
+    "configDirectorySourceProcess": "プロセス環境変数 {{name}}",
+    "configDirectorySourceUser": "ユーザー環境変数 {{name}}",
+    "configDirectorySourceSystem": "システム環境変数 {{name}}",
+    "adoptConfigDirectory": "このディレクトリを使用",
+    "detectedDirectorySaveHint": "ディレクトリを選んだ後、保存して変更を適用します。",
+    "configDirectoryMissing": "ディレクトリが存在しないか、利用可能か確認できません",
+    "noConfigDirectoriesDetected": "候補のディレクトリが見つかりません",
+    "configDirectoryDetectionFailed": "ディレクトリを検出できませんでした。再試行してください。",
+    "zcodeConfigDir": "ZCode 設定ディレクトリ",
+    "zcodeConfigDirDescription": "ZCode 設定ディレクトリを上書き（デフォルト：~/.zcode）",
+    "qoderGateway": {
+      "credential": "Credential source",
+      "apiKeySource": "Explicit API key",
+      "unavailableAccount": "Unavailable CC Codex account",
+      "refreshAccounts": "Refresh CC Codex accounts",
+      "planRequirements": "Use the explicitly selected CC Codex account. Responses only, full input history, store=false, stream=true; never fall back to another account.",
+      "loadModels": "Load this account's models",
+      "availableModels": "Available account models",
+      "scope": "Third-party model access through an isolated Qoder gateway. Does not change Qoder login, Codex defaults or native configuration. Match Qoder's API type to the provider below.",
+      "selected": "Selected",
+      "select": "Select provider",
+      "edit": "Edit provider",
+      "remove": "Remove provider",
+      "name": "Provider name",
+      "baseUrl": "Upstream Base URL",
+      "apiKey": "Upstream API key (blank keeps the existing key when editing)",
+      "format": "Provider API",
+      "models": "Model IDs (one per line)",
+      "save": "Save gateway provider",
+      "cancel": "Cancel edit",
+      "start": "Start gateway and show connection",
+      "setup": "In Qoder's custom models, use this Base URL and local gateway key, the selected API type, and a listed Model ID. Upstream credentials stay in CC Switch.",
+      "localUrl": "Local gateway Base URL",
+      "localKey": "Local gateway key"
+    },
+    "qoderAuth": {
+      "scope": "Manage explicit authorization profiles. Selection does not switch the desktop account. Official CLI login/logout remains separate; unlinking here does not revoke credentials.",
+      "selected": "Selected profile",
+      "unverified": "Account not verified",
+      "lastVerified": "Last verified",
+      "verify": "Verify account (no inference)",
+      "openCli": "Open official account CLI",
+      "cliRequested": "Account terminal launch requested. Complete /login, /status or /logout there, then verify this profile. This does not confirm login or switch the desktop account.",
+      "select": "Select profile",
+      "edit": "Edit / rebind",
+      "unlink": "Unlink profile",
+      "deselect": "Clear profile selection",
+      "add": "Add authorization profile",
+      "label": "Profile name",
+      "cliPath": "Qoder CN CLI (automatically detected; override only if needed)",
+      "nodePath": "Node executable (optional; otherwise resolved from PATH)",
+      "source": "Authorization source",
+      "pat": "Official PAT environment reference",
+      "native": "Explicit native CLI login directory",
+      "env": "Environment variable name (not the token)",
+      "configDir": "Native CLI configuration directory (absolute path)",
+      "save": "Save profile reference",
+      "cancel": "Cancel"
     }
   },
   "apps": {
@@ -1485,7 +1549,8 @@
     }
   },
   "appSwitcher": {
-    "more": "その他のアプリ"
+    "more": "その他のアプリ",
+    "zcode": "ZCode"
   },
   "grokBuild": {
     "apiBackend": "API Backend",
@@ -2049,7 +2114,9 @@
     "reasoningEffortOff": "送信しない",
     "reasoningEffortPassthrough": "そのまま送信",
     "directModeFormatInUse": "このカードは直結で使用中です。この形式で保存するとリクエストが失敗します。先にルーティングか集約に切り替えてください。",
-    "directModeFormatSwitch": "この形式は直結モードでは使えません。ルーティングか集約に切り替えるとこのカードを使えます。"
+    "directModeFormatSwitch": "この形式は直結モードでは使えません。ルーティングか集約に切り替えるとこのカードを使えます。",
+    "nativeDefaultModelHint": "{{client}} の新しいセッションの既定モデルです。このプロバイダーまたは管理対象アカウントが対応するモデルを選択してください。",
+    "nativeManagedAccountRequired": "先に CC で管理している Codex アカウントを選択してください"
   },
   "copilot": {
     "automaticFormat": "モデルに応じてルーティングが自動選択",
@@ -2532,7 +2599,8 @@
       "grokbuild": "Grok Build",
       "pi": "Pi",
       "mcode": "MiniMax Code",
-      "label": "アプリで絞り込み"
+      "label": "アプリで絞り込み",
+      "zcode": "ZCode"
     },
     "rawInputLabel": "原始",
     "sessionSync": {
@@ -3023,7 +3091,8 @@
         "opencode": "OpenCode",
         "openclaw": "OpenClaw",
         "hermes": "Hermes",
-        "mcode": "MiniMax Code"
+        "mcode": "MiniMax Code",
+        "zcode": "ZCode"
       }
     },
     "userLevelPath": "ユーザーレベルの MCP 設定パス",
@@ -4499,8 +4568,10 @@
       "mcode": "公式インストールスクリプトで入れ、失敗したら npm を使います",
       "agy": "公式インストールスクリプトでインストール",
       "copilot": "npm でインストール",
-      "omp": "公式インストールスクリプトでインストール"
-    }
+      "omp": "公式インストールスクリプトでインストール",
+      "zcode": "デスクトップアプリです。ZCode 内で更新してください"
+    },
+    "downloadFromSite": "公式サイトからダウンロード"
   },
   "appPage": {
     "moreActions": "{{name}} のその他の操作",
@@ -5603,7 +5674,26 @@
       "editDisabled": "このアカウントのモデルは DeepSeek Harness が自動で提供するため、編集は不要です。",
       "managedHint": "アカウントは認証センターで管理します。ログアウトするとこのカードは自動で消えます。"
     },
-    "deleteSessionHint": "履歴の整合性を保つため、DeepSeek Harness でこのセッションを削除してください。"
+    "deleteSessionHint": "履歴の整合性を保つため、DeepSeek Harness でこのセッションを削除してください。",
+    "codexOAuth": {
+      "presetName": "ログイン済みの ChatGPT アカウント",
+      "description": "CC Switch にログイン済みのアカウントを選択します。プロバイダーを保存してから DSH ルートを有効にします。",
+      "notEnabled": "未有効",
+      "routeActive": "DSH ルートは有効です",
+      "routeInactive": "DSH ルートが停止しました。再度有効にしてください。",
+      "routeStatusUnavailable": "ルートの状態を確認できません",
+      "activate": "DSH ルートを有効にする",
+      "retryActivation": "DSH ルートの有効化を再試行",
+      "accountRequired": "ログイン済みの ChatGPT アカウントを選択してください",
+      "activationFailed": "DSH ルートを有効にできませんでした",
+      "modelRequired": "モデルを 1 つ以上追加または選択してください。",
+      "modelInvalid": "モデル ID、推論設定、容量の上限を確認してください。",
+      "nonLoopback": "CC Switch プロキシの待ち受けアドレスを 127.0.0.1 や ::1 などのローカルアドレスに設定して、再試行してください。",
+      "configConflict": "同じ ID のプロバイダーが DSH にあります。別の ID を選ぶか、DSH で競合を解消してください。",
+      "proxyUnavailable": "CC Switch プロキシを利用できません。プロキシの設定を確認して、再試行してください。",
+      "activationHint": "選択した ChatGPT アカウントと DSH の設定を確認して、再試行してください。",
+      "saveFailed": "プロバイダーを保存できませんでした。プロバイダー ID、選択したアカウント、モデルを確認して、再試行してください。"
+    }
   },
   "autoUpdate": {
     "toggle": "アップデートを自動でダウンロード",
@@ -5653,7 +5743,16 @@
     "providerNameHint": "ZCode に表示される名前",
     "providerNamePlaceholder": "マイプロバイダー",
     "toggleModelDetails": "モデルの詳細を切り替え",
-    "activationHint": "ZCode はすべてのプロバイダーを同時に保持します。保存すると ZCode のプロバイダーリストに追加されますが、実際に使用するには ZCode アプリ内のプロバイダーセレクターで切り替える必要があります。"
+    "activationHint": "ZCode はすべてのプロバイダーを同時に保持します。保存すると ZCode のプロバイダーリストに追加されますが、実際に使用するには ZCode アプリ内のプロバイダーセレクターで切り替える必要があります。",
+    "addExtraOption": "追加",
+    "extraOptionKey": "キー",
+    "extraOptionKeyPlaceholder": "timeout",
+    "extraOptionValue": "値",
+    "extraOptionValuePlaceholder": "600000",
+    "extraOptions": "追加オプション",
+    "extraOptionsHint": "追加のプロバイダーオプションを設定します。値は適切な型（数値、真偽値など）に自動解析されます。",
+    "modelName": "表示名",
+    "noExtraOptions": "追加オプションは設定されていません"
   },
   "agy": {
     "official": {

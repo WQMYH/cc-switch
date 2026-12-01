@@ -14,7 +14,7 @@
 //! - `event_msg` (type=token_count) → 提取累计 token 用量，计算 delta
 //! - `token_usage_record` → 随后的 token_count last 为 0 时补记这次用量
 
-use crate::codex_config::get_codex_config_dir;
+use crate::codex_config::get_codex_session_dir;
 use crate::codex_rollout_file;
 use crate::database::{lock_conn, Database};
 use crate::error::AppError;
@@ -27,13 +27,15 @@ use crate::services::session_usage::{
 };
 use crate::services::sql_helpers::INPUT_TOKEN_SEMANTICS_TOTAL;
 use crate::services::usage_stats::{
-    find_model_pricing, has_suspected_codex_session_duplicate, should_skip_session_insert, DedupKey,
+    effective_usage_log_filter, find_model_pricing, has_suspected_codex_session_duplicate,
+    should_skip_session_insert, DedupKey,
 };
 use crate::sync_utils::MutexExt;
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::Deserialize;
-use std::collections::HashMap;
+use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::BufRead;
 #[cfg(unix)]
@@ -655,12 +657,11 @@ pub(crate) fn reset_codex_usage_on_conn(
 }
 
 impl Database {
-    pub(crate) fn reset_codex_usage(&self) -> Result<(), AppError> {
-        let codex_dir = get_codex_config_dir();
+    pub(crate) fn reset_codex_usage_in(&self, codex_dir: &Path) -> Result<(), AppError> {
         let conn = lock_conn!(self.conn);
         conn.execute("SAVEPOINT reset_codex_usage", [])
             .map_err(|error| AppError::Database(format!("开启 Codex 重建事务失败: {error}")))?;
-        let result = reset_codex_usage_on_conn(&conn, &codex_dir);
+        let result = reset_codex_usage_on_conn(&conn, codex_dir);
         match result {
             Ok(()) => {
                 conn.execute("RELEASE reset_codex_usage", [])
@@ -793,6 +794,8 @@ struct CodexSyncPass<'a> {
     /// rollout 逻辑文件名（去掉 `.zst`）→ 记过游标的路径，供游标继承按名查找
     rollout_cursor_paths: HashMap<String, Vec<String>>,
     pricing: HashMap<String, Option<ModelPricing>>,
+    guardian_repairs: HashMap<PathBuf, GuardianRepair>,
+    guardian_repair_ids: HashSet<String>,
 }
 
 impl<'a> CodexSyncPass<'a> {
@@ -820,6 +823,8 @@ impl<'a> CodexSyncPass<'a> {
             cursors,
             rollout_cursor_paths,
             pricing: HashMap::new(),
+            guardian_repairs: HashMap::new(),
+            guardian_repair_ids: HashSet::new(),
         }
     }
 }
@@ -1063,10 +1068,56 @@ pub(crate) fn sync_codex_usage_with_cursors(
     db: &Database,
     cursors: &crate::services::session_usage::SyncCursors,
 ) -> Result<SessionSyncResult, AppError> {
-    let codex_dir = get_codex_config_dir();
-    let files = collect_codex_session_files(&codex_dir);
-    let rollout_index = build_rollout_index(&files);
+    let files = collect_codex_session_files(&get_codex_session_dir());
+    sync_codex_usage_files_with_cursors(db, &files, cursors)
+}
+
+#[cfg(test)]
+fn sync_codex_usage_in(db: &Database, codex_dir: &Path) -> Result<SessionSyncResult, AppError> {
+    let files = collect_codex_session_files(codex_dir);
+    sync_codex_usage_files(db, &files)
+}
+
+pub(crate) fn sync_codex_usage_files(
+    db: &Database,
+    files: &[PathBuf],
+) -> Result<SessionSyncResult, AppError> {
+    let cursors = crate::services::session_usage::load_sync_cursors(db)?;
+    sync_codex_usage_files_with_cursors(db, files, &cursors)
+}
+
+fn sync_codex_usage_files_with_cursors(
+    db: &Database,
+    files: &[PathBuf],
+    cursors: &crate::services::session_usage::SyncCursors,
+) -> Result<SessionSyncResult, AppError> {
+    let rollout_index = build_rollout_index(files);
     let mut pass = CodexSyncPass::from_cursors(std::borrow::Cow::Borrowed(cursors));
+    let repairs = collect_guardian_repairs(db, files, &rollout_index, &pass)?;
+    pass.guardian_repairs = repairs
+        .iter()
+        .map(|repair| (repair.path.clone(), repair.clone()))
+        .collect();
+    pass.guardian_repair_ids = repairs
+        .iter()
+        .map(|repair| repair.row.request_id.clone())
+        .collect();
+    // Import ordinary/source files first, then checkpoints in time order.
+    // A checkpoint is skipped only if its source is already accounted for in
+    // the insertion transaction; absent sources are retained as before.
+    let mut ordered_files = files.to_vec();
+    ordered_files.sort_by_key(|path| {
+        pass.guardian_repairs
+            .get(path)
+            .map(|repair| {
+                (
+                    1,
+                    repair.row.timestamp.timestamp(),
+                    repair.row.timestamp.timestamp_subsec_nanos(),
+                )
+            })
+            .unwrap_or((0, 0, 0))
+    });
 
     let mut result = SessionSyncResult {
         imported: 0,
@@ -1077,7 +1128,7 @@ pub(crate) fn sync_codex_usage_with_cursors(
         errors: vec![],
     };
 
-    for file_path in &files {
+    for file_path in &ordered_files {
         match sync_single_codex_file(db, file_path, &rollout_index, &mut pass) {
             Ok(file_result) => {
                 result.imported = result.imported.saturating_add(file_result.imported);
@@ -1097,6 +1148,24 @@ pub(crate) fn sync_codex_usage_with_cursors(
         }
     }
 
+    // A Guardian checkpoint can re-emit the last accounted token snapshot
+    // from a sibling rollout. Correct only rows with an independently verified
+    // source after the whole pass, so the result does not depend on file order.
+    // The cursor and physical event indexes remain unchanged.
+    match reconcile_guardian_checkpoints(db, &repairs) {
+        Ok(corrected) if corrected > 0 => {
+            result.skipped = result.skipped.saturating_add(corrected as u32);
+            log::info!("[CODEX-SYNC] 已校正 {corrected} 条 Guardian 检查点重复用量");
+            crate::usage_events::notify_log_recorded();
+        }
+        Ok(_) => {}
+        Err(error) => {
+            let message = format!("Guardian 检查点用量核对失败: {error}");
+            log::warn!("[CODEX-SYNC] {message}");
+            result.errors.push(message);
+        }
+    }
+
     if result.imported > 0 || result.deferred_files > 0 {
         log::info!(
             "[CODEX-SYNC] 同步完成: 导入 {} 条, 跳过 {} 条, deferred {} 个, 扫描 {} 个文件",
@@ -1110,6 +1179,701 @@ pub(crate) fn sync_codex_usage_with_cursors(
     Ok(result)
 }
 
+// A Guardian checkpoint is not a new request. Its compacted record names the
+// originating thread and carries the token usage copied into the following
+// token_count. This reconciliation deliberately requires both that evidence
+// and an existing, effective source row. Missing or malformed evidence leaves
+// the old row alone; no rollout or cursor is modified.
+#[derive(Debug, Clone)]
+struct GuardianMeta {
+    thread_id: String,
+    parent_id: String,
+    timestamp: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct GuardianCounters {
+    input: u64,
+    cached_input: u64,
+    cache_write_input: u64,
+    output: u64,
+    reasoning_output: u64,
+    total: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct GuardianSignature {
+    total: GuardianCounters,
+    last: GuardianCounters,
+}
+
+fn guardian_counters(value: &serde_json::Value) -> Option<GuardianCounters> {
+    Some(GuardianCounters {
+        input: value.get("input_tokens")?.as_u64()?,
+        cached_input: value.get("cached_input_tokens")?.as_u64()?,
+        cache_write_input: value.get("cache_write_input_tokens")?.as_u64()?,
+        output: value.get("output_tokens")?.as_u64()?,
+        reasoning_output: value.get("reasoning_output_tokens")?.as_u64()?,
+        total: value.get("total_tokens")?.as_u64()?,
+    })
+}
+
+fn guardian_signature(info: &serde_json::Value) -> Option<GuardianSignature> {
+    Some(GuardianSignature {
+        total: guardian_counters(info.get("total_token_usage")?)?,
+        last: guardian_counters(info.get("last_token_usage")?)?,
+    })
+}
+
+fn guardian_uuid(value: Option<&serde_json::Value>) -> Option<String> {
+    Some(
+        uuid::Uuid::parse_str(value?.as_str()?)
+            .ok()?
+            .hyphenated()
+            .to_string(),
+    )
+}
+
+fn guardian_meta(value: &serde_json::Value) -> Option<GuardianMeta> {
+    if value.get("type")?.as_str()? != "session_meta" {
+        return None;
+    }
+    let payload = value.get("payload")?;
+    if payload.get("history_mode")?.as_str()? != "paginated"
+        || payload.pointer("/source/subagent/other")?.as_str()? != "guardian"
+    {
+        return None;
+    }
+    Some(GuardianMeta {
+        thread_id: guardian_uuid(payload.get("id"))?,
+        parent_id: guardian_uuid(payload.get("parent_thread_id"))?,
+        timestamp: parse_timestamp(value.get("timestamp"))?,
+    })
+}
+
+// Do not allocate the potentially huge replacement history. Deserializing it
+// as a sequence also proves that the actual payload field is an array, rather
+// than matching a nested string or a field with a different type.
+struct GuardianHistoryArray;
+
+impl<'de> Deserialize<'de> for GuardianHistoryArray {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct HistoryVisitor;
+        impl<'de> serde::de::Visitor<'de> for HistoryVisitor {
+            type Value = GuardianHistoryArray;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("a replacement history array")
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut sequence: A,
+            ) -> Result<Self::Value, A::Error> {
+                while sequence.next_element::<IgnoredJsonValue>()?.is_some() {}
+                Ok(GuardianHistoryArray)
+            }
+        }
+        deserializer.deserialize_seq(HistoryVisitor)
+    }
+}
+
+#[derive(Deserialize)]
+struct GuardianLatestRecord {
+    thread_id: String,
+    response_id: String,
+    usage: serde_json::Value,
+    thread_token_usage: serde_json::Value,
+}
+
+#[derive(Deserialize)]
+struct GuardianEnvelopePayload {
+    #[serde(rename = "type")]
+    event_type: Option<String>,
+    replacement_history: Option<GuardianHistoryArray>,
+    latest_token_usage_record: Option<GuardianLatestRecord>,
+}
+
+#[derive(Deserialize)]
+struct GuardianEnvelope {
+    #[serde(rename = "type")]
+    event_type: String,
+    payload: Option<GuardianEnvelopePayload>,
+}
+
+struct GuardianCheckpoint {
+    meta: GuardianMeta,
+    stamp: ParentFileStamp,
+    source_thread: String,
+    info: serde_json::Value,
+    prefix_hash: [u8; 32],
+    line_offset: i64,
+    timestamp: DateTime<Utc>,
+}
+
+fn guardian_file_unchanged(path: &Path, stamp: ParentFileStamp) -> bool {
+    fs::File::open(path)
+        .ok()
+        .and_then(|file| ParentFileStamp::from_file(&file))
+        == Some(stamp)
+}
+
+fn open_guardian_file(
+    path: &Path,
+) -> Option<(
+    GuardianMeta,
+    ParentFileStamp,
+    Box<dyn BufRead + Send>,
+    Sha256,
+)> {
+    let file = fs::File::open(path).ok()?;
+    let stamp = ParentFileStamp::from_file(&file)?;
+    let mut reader = codex_rollout_file::reader_from_file(path, file).ok()?;
+    let mut bytes = Vec::new();
+    if reader.read_until(b'\n', &mut bytes).ok()? == 0 || bytes.len() > 1024 * 1024 {
+        return None;
+    }
+    let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    let mut prefix_hash = Sha256::new();
+    prefix_hash.update(&bytes);
+    Some((guardian_meta(&value)?, stamp, reader, prefix_hash))
+}
+
+fn read_guardian_checkpoint(path: &Path) -> Option<GuardianCheckpoint> {
+    let (meta, stamp, mut reader, mut prefix_hash) = open_guardian_file(path)?;
+    let mut record: Option<GuardianLatestRecord> = None;
+    let mut bytes = Vec::new();
+    // A checkpoint is emitted immediately after session_meta. Bound the
+    // number of records inspected before the first task or token event.
+    for line_offset in 2..=65 {
+        bytes.clear();
+        if reader.read_until(b'\n', &mut bytes).ok()? == 0 {
+            return None;
+        }
+        prefix_hash.update(&bytes);
+        let envelope: GuardianEnvelope = serde_json::from_slice(&bytes).ok()?;
+        match envelope.event_type.as_str() {
+            "compacted" => {
+                if record.is_some() {
+                    return None;
+                }
+                let payload = envelope.payload?;
+                payload.replacement_history?;
+                record = payload.latest_token_usage_record;
+                record.as_ref()?;
+            }
+            "event_msg" => {
+                let kind = envelope.payload?.event_type?;
+                if kind != "token_count" {
+                    // Any other event could be a real task or response in a
+                    // truncated/older rollout, not checkpoint initialization.
+                    return None;
+                }
+                let record = record?;
+                if record.response_id.trim().is_empty() {
+                    return None;
+                }
+                let source_thread = uuid::Uuid::parse_str(&record.thread_id)
+                    .ok()?
+                    .hyphenated()
+                    .to_string();
+                if source_thread == meta.thread_id {
+                    return None;
+                }
+                let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+                let payload = value.get("payload")?;
+                if !payload
+                    .get("rate_limits")
+                    .is_some_and(serde_json::Value::is_null)
+                {
+                    return None;
+                }
+                let info = payload.get("info")?;
+                let signature = guardian_signature(info)?;
+                if guardian_counters(&record.usage)? != signature.last
+                    || guardian_counters(&record.thread_token_usage)? != signature.total
+                {
+                    return None;
+                }
+                let timestamp = parse_timestamp(value.get("timestamp"))?;
+                if timestamp < meta.timestamp || !guardian_file_unchanged(path, stamp) {
+                    return None;
+                }
+                return Some(GuardianCheckpoint {
+                    meta,
+                    stamp,
+                    source_thread,
+                    info: info.clone(),
+                    prefix_hash: prefix_hash.finalize().into(),
+                    line_offset,
+                    timestamp,
+                });
+            }
+            "turn_context" | "world_state" => {}
+            _ => return None,
+        }
+    }
+    None
+}
+
+// Hash the exact decoded JSONL prefix that established both the source
+// identity and its event. This catches same-size, same-mtime rewrites while a
+// Windows writer has the file open. Work chunk-by-chunk, including for zstd,
+// rather than allocating the potentially large preceding history lines.
+fn guardian_prefix_hash_and_line(path: &Path, line_offset: i64) -> Option<([u8; 32], Vec<u8>)> {
+    if line_offset <= 0 {
+        return None;
+    }
+    let file = fs::File::open(path).ok()?;
+    let mut reader = codex_rollout_file::reader_from_file(path, file).ok()?;
+    let mut hasher = Sha256::new();
+    let mut current_line = 1i64;
+    let mut final_line = Vec::new();
+    loop {
+        let chunk = reader.fill_buf().ok()?;
+        if chunk.is_empty() {
+            // An incomplete final line is retried after the writer finishes.
+            return None;
+        }
+        let count = chunk
+            .iter()
+            .position(|byte| *byte == b'\n')
+            .map_or(chunk.len(), |position| position + 1);
+        let reached_newline = chunk[count - 1] == b'\n';
+        if current_line == line_offset {
+            if final_line.len().checked_add(count)? > 1024 * 1024 {
+                return None;
+            }
+            final_line.extend_from_slice(&chunk[..count]);
+        }
+        hasher.update(&chunk[..count]);
+        reader.consume(count);
+        if reached_newline {
+            if current_line == line_offset {
+                return Some((hasher.finalize().into(), final_line));
+            }
+            current_line += 1;
+        }
+    }
+}
+
+fn guardian_content_unchanged(
+    path: &Path,
+    stamp: ParentFileStamp,
+    line_offset: i64,
+    expected_hash: &[u8; 32],
+) -> bool {
+    guardian_file_unchanged(path, stamp)
+        && guardian_prefix_hash_and_line(path, line_offset)
+            .is_some_and(|(hash, _)| &hash == expected_hash)
+        && guardian_file_unchanged(path, stamp)
+}
+
+#[derive(Clone)]
+struct GuardianFileEvidence {
+    path: PathBuf,
+    stamp: ParentFileStamp,
+    line_offset: i64,
+    prefix_hash: [u8; 32],
+}
+
+// Verify all evidence actually used by a correction immediately before its
+// transaction commits. A source reused by several checkpoints is streamed
+// only once, with digest snapshots at the requested line boundaries.
+fn guardian_evidence_unchanged(evidence: &[GuardianFileEvidence]) -> bool {
+    let mut files: HashMap<&Path, Vec<&GuardianFileEvidence>> = HashMap::new();
+    for entry in evidence {
+        if entry.line_offset <= 0 {
+            return false;
+        }
+        files.entry(&entry.path).or_default().push(entry);
+    }
+    for (path, mut entries) in files {
+        entries.sort_by_key(|entry| entry.line_offset);
+        let Some(first) = entries.first() else {
+            continue;
+        };
+        if entries.iter().any(|entry| entry.stamp != first.stamp) {
+            return false;
+        }
+        let Ok(file) = fs::File::open(path) else {
+            return false;
+        };
+        if ParentFileStamp::from_file(&file) != Some(first.stamp) {
+            return false;
+        }
+        #[cfg(test)]
+        tests::record_guardian_evidence_read(path);
+        let Ok(mut reader) = codex_rollout_file::reader_from_file(path, file) else {
+            return false;
+        };
+        let mut hasher = Sha256::new();
+        let mut line = 1i64;
+        let mut expected_index = 0usize;
+        while expected_index < entries.len() {
+            let Ok(chunk) = reader.fill_buf() else {
+                return false;
+            };
+            if chunk.is_empty() {
+                return false;
+            }
+            let count = chunk
+                .iter()
+                .position(|byte| *byte == b'\n')
+                .map_or(chunk.len(), |position| position + 1);
+            let reached_newline = chunk[count - 1] == b'\n';
+            hasher.update(&chunk[..count]);
+            reader.consume(count);
+            if reached_newline {
+                if line == entries[expected_index].line_offset {
+                    let hash: [u8; 32] = hasher.clone().finalize().into();
+                    while expected_index < entries.len()
+                        && entries[expected_index].line_offset == line
+                    {
+                        if entries[expected_index].prefix_hash != hash {
+                            return false;
+                        }
+                        expected_index += 1;
+                    }
+                }
+                line += 1;
+            }
+        }
+        if !guardian_file_unchanged(path, first.stamp) {
+            return false;
+        }
+    }
+    true
+}
+
+type GuardianInfo = (serde_json::Value, DateTime<Utc>, [u8; 32]);
+
+fn guardian_info_and_prefix_hash(path: &Path, line_offset: i64) -> Option<GuardianInfo> {
+    let (hash, bytes) = guardian_prefix_hash_and_line(path, line_offset)?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    if value.get("type")?.as_str()? != "event_msg"
+        || value.pointer("/payload/type")?.as_str()? != "token_count"
+    {
+        return None;
+    }
+    Some((
+        value.pointer("/payload/info")?.clone(),
+        parse_timestamp(value.get("timestamp"))?,
+        hash,
+    ))
+}
+
+struct GuardianSourceFile {
+    meta: GuardianMeta,
+    stamp: ParentFileStamp,
+    parsed: ParsedCodexFile,
+}
+
+fn read_guardian_source(path: &Path, index: &RolloutIndex) -> Option<GuardianSourceFile> {
+    let (meta, stamp, _, _) = open_guardian_file(path)?;
+    let parsed =
+        parse_codex_file_with_index(path, thread_id_from_filename(path), Some(index)).ok()?;
+    if parsed.meta_thread_id.as_deref() != Some(meta.thread_id.as_str())
+        || !guardian_file_unchanged(path, stamp)
+    {
+        return None;
+    }
+    Some(GuardianSourceFile {
+        meta,
+        stamp,
+        parsed,
+    })
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct GuardianUsageRow {
+    request_id: String,
+    session_id: String,
+    model: String,
+    input: u32,
+    cached_input: u32,
+    cache_write_input: u32,
+    output: u32,
+    timestamp: DateTime<Utc>,
+}
+
+fn guardian_usage_row(
+    parsed: &ParsedCodexFile,
+    event: &ParsedTokenEvent,
+) -> Option<GuardianUsageRow> {
+    let timestamp = DateTime::parse_from_rfc3339(event.timestamp.as_deref()?)
+        .ok()?
+        .with_timezone(&Utc);
+    Some(GuardianUsageRow {
+        request_id: format!(
+            "{CODEX_THREAD_REQUEST_ID_PREFIX}:{}:{}",
+            parsed.root_thread_id.as_deref()?,
+            event.event_index?
+        ),
+        session_id: parsed.meta_thread_id.clone()?,
+        model: event.model.clone(),
+        input: event.delta.input,
+        cached_input: event.delta.cached_input,
+        cache_write_input: event.delta.cache_write_input,
+        output: event.delta.output,
+        timestamp,
+    })
+}
+
+#[derive(Clone)]
+struct GuardianAnchor {
+    path: PathBuf,
+    stamp: ParentFileStamp,
+    line_offset: i64,
+    prefix_hash: [u8; 32],
+    row: GuardianUsageRow,
+}
+
+#[derive(Clone)]
+struct GuardianRepair {
+    path: PathBuf,
+    stamp: ParentFileStamp,
+    line_offset: i64,
+    prefix_hash: [u8; 32],
+    row: GuardianUsageRow,
+    anchors: Vec<GuardianAnchor>,
+}
+
+fn guardian_row_present(
+    conn: &rusqlite::Connection,
+    row: &GuardianUsageRow,
+    effective: bool,
+) -> Result<bool, AppError> {
+    let effective_clause = if effective {
+        effective_usage_log_filter("candidate")
+    } else {
+        "1 = 1".to_string()
+    };
+    let sql = format!(
+        "SELECT EXISTS(SELECT 1 FROM proxy_request_logs candidate
+         WHERE candidate.request_id = ?1 AND candidate.session_id = ?2
+           AND candidate.model = ?3 AND candidate.input_tokens = ?4
+           AND candidate.cache_read_tokens = ?5 AND candidate.cache_creation_tokens = ?6
+           AND candidate.output_tokens = ?7 AND candidate.created_at = ?8
+           AND candidate.provider_id = '_codex_session' AND candidate.app_type = 'codex'
+           AND candidate.provider_type = 'codex_session' AND candidate.data_source = 'codex_session'
+           AND candidate.status_code = 200 AND candidate.input_token_semantics = ?9
+           AND ({effective_clause}))"
+    );
+    conn.query_row(
+        &sql,
+        rusqlite::params![
+            row.request_id,
+            row.session_id,
+            row.model,
+            row.input,
+            row.cached_input,
+            row.cache_write_input,
+            row.output,
+            row.timestamp.timestamp(),
+            INPUT_TOKEN_SEMANTICS_TOTAL,
+        ],
+        |result| result.get(0),
+    )
+    .map_err(|error| AppError::Database(format!("校验 Guardian 用量明细失败: {error}")))
+}
+
+fn collect_guardian_repairs(
+    db: &Database,
+    files: &[PathBuf],
+    index: &RolloutIndex,
+    pass: &CodexSyncPass,
+) -> Result<Vec<GuardianRepair>, AppError> {
+    // Only a first, nonzero token_count can be a checkpoint candidate. Avoid
+    // reading any other rollout on subsequent unchanged syncs.
+    let possible_ids: HashSet<String> = {
+        let conn = lock_conn!(db.conn);
+        let mut statement = conn.prepare(
+            "SELECT request_id FROM proxy_request_logs
+             WHERE data_source = 'codex_session' AND provider_id = '_codex_session'
+               AND substr(request_id, -2) = ':1'",
+        )?;
+        let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+        rows.collect::<Result<HashSet<_>, _>>()?
+    };
+    let mut sources: HashMap<PathBuf, Option<GuardianSourceFile>> = HashMap::new();
+    let mut source_info: HashMap<(PathBuf, i64), Option<GuardianInfo>> = HashMap::new();
+    let mut repairs = Vec::new();
+    for path in files {
+        let Some(physical_id) = thread_id_from_filename(path) else {
+            continue;
+        };
+        let path_string = path.to_string_lossy().to_string();
+        let unchanged = fs::metadata(path).ok().is_some_and(|metadata| {
+            pass.cursors.get(&path_string).is_some_and(|cursor| {
+                cursor.last_modified == metadata_modified_nanos(&metadata)
+                    && cursor.last_byte_offset == i64::try_from(metadata.len()).ok()
+            })
+        });
+        if unchanged
+            && !possible_ids.contains(&format!("{CODEX_THREAD_REQUEST_ID_PREFIX}:{physical_id}:1"))
+        {
+            continue;
+        }
+        let Some(checkpoint) = read_guardian_checkpoint(path) else {
+            continue;
+        };
+        let Some(source_paths) = index.get(&checkpoint.source_thread) else {
+            continue;
+        };
+        let Ok(parsed) = parse_codex_file_with_index(path, Some(physical_id), Some(index)) else {
+            continue;
+        };
+        let Some(event) = parsed.token_events.first() else {
+            continue;
+        };
+        if event.line_offset != checkpoint.line_offset
+            || event.event_index != Some(1)
+            || parsed.meta_thread_id.as_deref() != Some(checkpoint.meta.thread_id.as_str())
+            || !guardian_content_unchanged(
+                path,
+                checkpoint.stamp,
+                checkpoint.line_offset,
+                &checkpoint.prefix_hash,
+            )
+        {
+            continue;
+        }
+        let Some(row) = guardian_usage_row(&parsed, event) else {
+            continue;
+        };
+        if row.timestamp != checkpoint.timestamp {
+            continue;
+        }
+        let mut anchors = Vec::new();
+        for source_path in source_paths {
+            if source_path == path {
+                continue;
+            }
+            let source = sources
+                .entry(source_path.clone())
+                .or_insert_with(|| read_guardian_source(source_path, index));
+            let Some(source) = source.as_ref() else {
+                continue;
+            };
+            if source.meta.thread_id != checkpoint.source_thread
+                || source.meta.parent_id != checkpoint.meta.parent_id
+            {
+                continue;
+            }
+            for source_event in &source.parsed.token_events {
+                let Some(anchor_row) = guardian_usage_row(&source.parsed, source_event) else {
+                    continue;
+                };
+                if anchor_row.timestamp < source.meta.timestamp
+                    || anchor_row.timestamp >= checkpoint.meta.timestamp
+                    || source_event.signature != event.signature
+                {
+                    continue;
+                }
+                let evidence = source_info
+                    .entry((source_path.clone(), source_event.line_offset))
+                    .or_insert_with(|| {
+                        guardian_info_and_prefix_hash(source_path, source_event.line_offset)
+                    });
+                let Some((info, timestamp, prefix_hash)) = evidence.as_ref() else {
+                    continue;
+                };
+                if info != &checkpoint.info
+                    || *timestamp != anchor_row.timestamp
+                    || !guardian_file_unchanged(source_path, source.stamp)
+                {
+                    continue;
+                }
+                anchors.push(GuardianAnchor {
+                    path: source_path.clone(),
+                    stamp: source.stamp,
+                    line_offset: source_event.line_offset,
+                    prefix_hash: *prefix_hash,
+                    row: anchor_row,
+                });
+            }
+        }
+        // A checkpoint without an unambiguous source is not a basis for
+        // changing accounting, even if several events share equal counters.
+        anchors.sort_by(|left, right| left.row.request_id.cmp(&right.row.request_id));
+        anchors.dedup_by(|left, right| left.row.request_id == right.row.request_id);
+        if anchors.len() == 1 {
+            repairs.push(GuardianRepair {
+                path: path.clone(),
+                stamp: checkpoint.stamp,
+                line_offset: checkpoint.line_offset,
+                prefix_hash: checkpoint.prefix_hash,
+                row,
+                anchors,
+            });
+        }
+    }
+    repairs.sort_by_key(|repair| repair.row.timestamp);
+    Ok(repairs)
+}
+
+fn reconcile_guardian_checkpoints(
+    db: &Database,
+    repairs: &[GuardianRepair],
+) -> Result<u64, AppError> {
+    if repairs.is_empty() {
+        return Ok(0);
+    }
+    let conn = lock_conn!(db.conn);
+    let transaction = conn.unchecked_transaction()?;
+    let mut retained_anchors = HashSet::new();
+    let mut deleted = HashSet::new();
+    let mut evidence = Vec::new();
+    let mut corrected = 0u64;
+    for repair in repairs {
+        if retained_anchors.contains(&repair.row.request_id)
+            || !guardian_file_unchanged(&repair.path, repair.stamp)
+            || !guardian_row_present(&transaction, &repair.row, false)?
+        {
+            continue;
+        }
+        for anchor in &repair.anchors {
+            if deleted.contains(&anchor.row.request_id)
+                || !guardian_file_unchanged(&anchor.path, anchor.stamp)
+                || !guardian_row_present(&transaction, &anchor.row, true)?
+            {
+                continue;
+            }
+            let changed = transaction.execute(
+                "DELETE FROM proxy_request_logs
+                 WHERE request_id = ?1 AND data_source = 'codex_session'",
+                [&repair.row.request_id],
+            )?;
+            if changed == 1 {
+                retained_anchors.insert(anchor.row.request_id.clone());
+                deleted.insert(repair.row.request_id.clone());
+                evidence.push(GuardianFileEvidence {
+                    path: repair.path.clone(),
+                    stamp: repair.stamp,
+                    line_offset: repair.line_offset,
+                    prefix_hash: repair.prefix_hash,
+                });
+                evidence.push(GuardianFileEvidence {
+                    path: anchor.path.clone(),
+                    stamp: anchor.stamp,
+                    line_offset: anchor.line_offset,
+                    prefix_hash: anchor.prefix_hash,
+                });
+                corrected += 1;
+            }
+            break;
+        }
+    }
+    if !guardian_evidence_unchanged(&evidence) {
+        return Err(AppError::Config(
+            "Guardian 会话证据在核对期间变化，请重试".to_string(),
+        ));
+    }
+    transaction.commit()?;
+    Ok(corrected)
+}
+
 /// 收集所有 Codex 会话 JSONL 文件
 fn collect_codex_session_files(codex_dir: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
@@ -1117,7 +1881,7 @@ fn collect_codex_session_files(codex_dir: &Path) -> Vec<PathBuf> {
     // 1. 扫描 sessions/YYYY/MM/DD/*.jsonl（日期分区目录）
     let sessions_dir = codex_dir.join("sessions");
     if sessions_dir.is_dir() {
-        collect_jsonl_recursive(&sessions_dir, &mut files, 0, 3);
+        collect_jsonl_recursive(&sessions_dir, &mut files, 0, SESSION_DIRECTORY_DEPTH);
     }
 
     // 2. 扫描 archived_sessions/*.jsonl（扁平归档目录）
@@ -1133,6 +1897,71 @@ fn collect_codex_session_files(codex_dir: &Path) -> Vec<PathBuf> {
         }
     }
 
+    sort_and_dedupe_rollouts(files)
+}
+
+const SESSION_DIRECTORY_DEPTH: u32 = 3;
+
+/// Collect the full list before a rebuild can clear any usage rows.
+pub(crate) fn collect_codex_session_files_strict(
+    codex_dir: &Path,
+) -> Result<Vec<PathBuf>, AppError> {
+    let mut files = Vec::new();
+    for (name, depth) in [
+        ("sessions", SESSION_DIRECTORY_DEPTH),
+        ("archived_sessions", 0),
+    ] {
+        let dir = codex_dir.join(name);
+        // An absent root is optional. A dangling link, or a root that becomes
+        // unreadable after this check, must still make the preflight fail.
+        match fs::symlink_metadata(&dir) {
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(AppError::io(&dir, error)),
+        }
+        let metadata = fs::metadata(&dir).map_err(|error| AppError::io(&dir, error))?;
+        if !metadata.is_dir() {
+            return Err(AppError::io(
+                &dir,
+                std::io::Error::new(
+                    std::io::ErrorKind::NotADirectory,
+                    "expected a Codex session directory",
+                ),
+            ));
+        }
+        collect_rollouts_strict(&dir, &mut files, depth)?;
+    }
+    Ok(sort_and_dedupe_rollouts(files))
+}
+
+fn collect_rollouts_strict(
+    dir: &Path,
+    files: &mut Vec<PathBuf>,
+    remaining_depth: u32,
+) -> Result<(), AppError> {
+    let entries = fs::read_dir(dir).map_err(|error| AppError::io(dir, error))?;
+    for entry in entries {
+        let path = entry.map_err(|error| AppError::io(dir, error))?.path();
+        let metadata = fs::metadata(&path).map_err(|error| AppError::io(&path, error))?;
+        if metadata.is_dir() && remaining_depth > 0 {
+            collect_rollouts_strict(&path, files, remaining_depth - 1)?;
+        } else if codex_rollout_file::is_rollout_file(&path) {
+            if !metadata.is_file() {
+                return Err(AppError::io(
+                    &path,
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        "expected a Codex rollout file",
+                    ),
+                ));
+            }
+            files.push(path);
+        }
+    }
+    Ok(())
+}
+
+fn sort_and_dedupe_rollouts(mut files: Vec<PathBuf>) -> Vec<PathBuf> {
     files.sort();
     // 压缩 / 解压的瞬间两种形态并存时只读普通形态，避免同一线程出现两个候选
     codex_rollout_file::dedupe_siblings(files)
@@ -2884,6 +3713,38 @@ fn sync_single_codex_file(
         let mut batch_suspected = 0u32;
         for (event, suffix) in batch {
             let request_id = format!("{CODEX_THREAD_REQUEST_ID_PREFIX}:{root_thread_id}:{suffix}");
+            if let Some(repair) = pass.guardian_repairs.get(file_path) {
+                if guardian_usage_row(&parsed, event).as_ref() == Some(&repair.row)
+                    && guardian_content_unchanged(
+                        &repair.path,
+                        repair.stamp,
+                        repair.line_offset,
+                        &repair.prefix_hash,
+                    )
+                {
+                    let mut accounted = false;
+                    for anchor in &repair.anchors {
+                        if !pass.guardian_repair_ids.contains(&anchor.row.request_id)
+                            && guardian_content_unchanged(
+                                &anchor.path,
+                                anchor.stamp,
+                                anchor.line_offset,
+                                &anchor.prefix_hash,
+                            )
+                            && guardian_row_present(&tx, &anchor.row, true)?
+                        {
+                            accounted = true;
+                            break;
+                        }
+                    }
+                    if accounted {
+                        // Keep the parsed event/index and cumulative baseline;
+                        // only its duplicate derived row is not inserted.
+                        batch_skipped += 1;
+                        continue;
+                    }
+                }
+            }
             match insert_codex_session_entry_on_conn(
                 &tx,
                 &request_id,

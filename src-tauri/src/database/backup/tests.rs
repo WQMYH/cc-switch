@@ -1,9 +1,11 @@
-use super::{lock_backup_file_operations, Database};
+use super::{lock_backup_file_operations, Database, BACKUP_RETENTION_SUSPENDED};
 use crate::error::AppError;
 use crate::settings::{get_settings, update_settings, AppSettings};
 use crate::test_support::EnvVars;
 use rusqlite::Connection;
 use serial_test::serial;
+use std::path::Path;
+use std::sync::atomic::Ordering;
 
 #[tokio::test]
 #[serial]
@@ -29,7 +31,15 @@ async fn wal_import_and_restore_keep_pragmas_and_invalidate_cached_reads() {
         .set_pricing_model_source(&AppType::Claude, "request")
         .await
         .unwrap();
-    let snapshot = source.backup_database_file().unwrap().unwrap();
+    // A memory database has no on-disk identity for automatic backup. Export it
+    // as a manual fixture so the import's own safety snapshot cannot prune it.
+    let snapshot = backups_dir().unwrap().join("wal-restore-fixture.db");
+    source
+        .conn
+        .lock()
+        .unwrap()
+        .execute("VACUUM INTO ?1", [snapshot.to_str().unwrap()])
+        .unwrap();
     assert!(!db.get_privacy_filter_config().unwrap().enabled);
     assert_eq!(
         db.get_pricing_model_source(&AppType::Claude).await.unwrap(),
@@ -90,8 +100,14 @@ fn backups_recover_after_poisoned_file_operation() {
         return;
     }
     let _home = TestHomeGuard::new();
-    let db = Database::memory().unwrap();
+    // Real snapshots are intentionally disabled for in-memory databases.
+    // Exercise recovery against an isolated file-backed database instead.
+    let db = Database::init().unwrap();
     db.set_setting("kept", "yes").unwrap();
+    let previous = db
+        .backup_database_file()
+        .expect("backup before panic")
+        .expect("previous snapshot file");
     assert!(std::panic::catch_unwind(|| {
         let _guard = lock_backup_file_operations();
         panic!("backup operation interrupted");
@@ -101,6 +117,8 @@ fn backups_recover_after_poisoned_file_operation() {
         .backup_database_file()
         .expect("backup after panic")
         .expect("snapshot file");
+    assert_ne!(path, previous);
+    assert!(previous.exists(), "recovery must preserve older snapshots");
     let saved = Connection::open(path).unwrap();
     let value: String = saved
         .query_row("SELECT value FROM settings WHERE key = 'kept'", [], |r| {
@@ -109,6 +127,7 @@ fn backups_recover_after_poisoned_file_operation() {
         .unwrap();
     assert_eq!(value, "yes");
     assert!(!super::BACKUP_FILE_OPERATION_LOCK.is_poisoned());
+    assert!(BACKUP_RETENTION_SUSPENDED.load(Ordering::Acquire));
 }
 
 struct TestHomeGuard {
@@ -118,6 +137,7 @@ struct TestHomeGuard {
 
 impl TestHomeGuard {
     fn new() -> Self {
+        BACKUP_RETENTION_SUSPENDED.store(false, Ordering::Release);
         let temp_dir = tempfile::tempdir().expect("create isolated test home");
         let env = EnvVars::new().set("CC_SWITCH_TEST_HOME", temp_dir.path());
         // Prevent the Windows legacy-HOME fallback without mutating HOME:
@@ -145,6 +165,12 @@ impl TestHomeGuard {
     }
 }
 
+impl Drop for TestHomeGuard {
+    fn drop(&mut self) {
+        BACKUP_RETENTION_SUSPENDED.store(false, Ordering::Release);
+    }
+}
+
 struct SettingsGuard {
     previous: AppSettings,
 }
@@ -168,6 +194,19 @@ impl Drop for SettingsGuard {
     fn drop(&mut self) {
         let _ = update_settings(self.previous.clone());
     }
+}
+
+fn set_backup_modified(path: &std::path::Path, seconds: u64) -> Result<(), AppError> {
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .map_err(|error| AppError::io(path, error))?;
+    file.set_times(
+        std::fs::FileTimes::new().set_modified(
+            std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(seconds),
+        ),
+    )
+    .map_err(|error| AppError::io(path, error))
 }
 
 const MIB: usize = 1024 * 1024;
@@ -503,7 +542,7 @@ fn unix_colon_named_backup_supports_list_restore_rename_and_delete() -> Result<(
 
     // Seed a valid backup snapshot containing a sentinel provider and save it under
     // legacy colon-containing Unix filenames (e.g. timestamped manual renames).
-    let source = Database::memory()?;
+    let source = Database::init()?;
     {
         let conn = crate::database::lock_conn!(source.conn);
         conn.execute(
@@ -1647,6 +1686,10 @@ fn failed_backup_publish_leaves_no_visible_or_temporary_file() -> Result<(), App
     let db = Database::init()?;
     let backup_dir = crate::config::get_app_config_dir().join("backups");
     std::fs::create_dir_all(&backup_dir).map_err(|e| AppError::io(&backup_dir, e))?;
+    let previous = db
+        .backup_database_file()?
+        .expect("existing database should have a completed snapshot");
+    let previous_bytes = std::fs::read(&previous).map_err(|e| AppError::io(&previous, e))?;
     let mut files_before = std::fs::read_dir(&backup_dir)
         .map_err(|e| AppError::io(&backup_dir, e))?
         .filter_map(|entry| entry.ok())
@@ -1665,7 +1708,6 @@ fn failed_backup_publish_leaves_no_visible_or_temporary_file() -> Result<(), App
         Database::backup_database_file_from_conn_with_hook(
             &backup_file_guard,
             &conn,
-            &[],
             |temp_path, target_path| {
                 assert!(
                     temp_path.exists(),
@@ -1689,6 +1731,11 @@ fn failed_backup_publish_leaves_no_visible_or_temporary_file() -> Result<(), App
         .collect::<Vec<_>>();
     visible_after.sort();
     assert_eq!(visible_after, visible_before);
+    assert_eq!(
+        std::fs::read(&previous).map_err(|e| AppError::io(&previous, e))?,
+        previous_bytes,
+        "a failed new snapshot must preserve the prior completed backup"
+    );
     let mut files_after = std::fs::read_dir(&backup_dir)
         .map_err(|e| AppError::io(&backup_dir, e))?
         .filter_map(|entry| entry.ok())
@@ -1703,6 +1750,291 @@ fn failed_backup_publish_leaves_no_visible_or_temporary_file() -> Result<(), App
 }
 
 #[test]
+fn managed_database_backup_names_exclude_renamed_or_invalid_files() {
+    for name in [
+        "db_backup_20261112_231915.db",
+        "db_backup_20261112_231915_12.db",
+    ] {
+        assert!(super::managed_database_backup_key(std::ffi::OsStr::new(name)).is_some());
+    }
+    for name in [
+        "renamed.db",
+        "db_backup_20261312_231915.db",
+        "db_backup_20261112_231915_0.db",
+        "db_backup_20261112_231915_01.db",
+        "db_backup_20261112_231915.db.tmp",
+    ] {
+        assert!(super::managed_database_backup_key(std::ffi::OsStr::new(name)).is_none());
+    }
+}
+
+#[test]
+fn backup_filenames_reject_path_escape_and_windows_device_names() {
+    for name in [
+        "../escape.db",
+        "C:escape.db",
+        "safe.db:stream.db",
+        "CON.db",
+        "lpt1.db",
+        "bad?.db",
+    ] {
+        assert!(
+            super::validate_backup_filename(name, true).is_err(),
+            "{name}"
+        );
+    }
+    for name in ["my-backup.db", "自定义 备份.db"] {
+        assert!(
+            super::validate_backup_filename(name, true).is_ok(),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+#[serial]
+fn backup_rename_cannot_enter_automatic_namespace() -> Result<(), AppError> {
+    let _test_home = TestHomeGuard::new();
+    let db = Database::init()?;
+    let path = db
+        .backup_database_file()?
+        .expect("file-backed database should create a backup");
+    let name = path.file_name().unwrap().to_string_lossy();
+    assert!(Database::rename_backup(&name, "db_backup_20990101_000000").is_err());
+    assert!(path.exists());
+    Ok(())
+}
+
+#[test]
+#[serial]
+fn periodic_retention_keeps_one_managed_backup_and_preserves_unknowns() -> Result<(), AppError> {
+    let _test_home = TestHomeGuard::new();
+    let _settings = SettingsGuard::with_backup_retain_count(10);
+    let mut settings = get_settings();
+    settings.backup_interval_hours = Some(0);
+    update_settings(settings).expect("disable periodic snapshot creation");
+    let db = Database::init()?;
+    let latest = db
+        .backup_database_file()?
+        .expect("file-backed database should create a backup");
+    let dir = latest.parent().unwrap();
+    let older = dir.join("db_backup_20000101_000000.db");
+    let middle = dir.join("db_backup_20010101_000000.db");
+    for (path, timestamp) in [(&older, 946_684_800), (&middle, 978_307_200)] {
+        std::fs::copy(&latest, path).map_err(|e| AppError::io(path, e))?;
+        set_backup_modified(path, timestamp)?;
+    }
+    let renamed = dir.join("my-renamed-backup.db");
+    std::fs::write(&renamed, b"user-owned").map_err(|e| AppError::io(&renamed, e))?;
+    let directory = dir.join("db_backup_20020101_000000.db");
+    std::fs::create_dir(&directory).map_err(|e| AppError::io(&directory, e))?;
+
+    db.periodic_backup_if_needed()?;
+
+    assert!(latest.exists());
+    assert!(!older.exists());
+    assert!(!middle.exists());
+    assert_eq!(
+        std::fs::read(&renamed).map_err(|e| AppError::io(&renamed, e))?,
+        b"user-owned"
+    );
+    assert!(directory.is_dir());
+    assert_eq!(get_settings().backup_retain_count, Some(10));
+    Ok(())
+}
+
+#[test]
+#[serial]
+fn corrupt_managed_backup_defers_retention_without_deleting_anything() -> Result<(), AppError> {
+    let _test_home = TestHomeGuard::new();
+    let db = Database::init()?;
+    let completed = db
+        .backup_database_file()?
+        .expect("file-backed database should create a backup");
+    let dir = completed.parent().unwrap();
+    let older = dir.join("db_backup_20000101_000000.db");
+    std::fs::copy(&completed, &older).map_err(|e| AppError::io(&older, e))?;
+    set_backup_modified(&older, 946_684_800)?;
+    let corrupt = dir.join("db_backup_20990101_000000.db");
+    std::fs::write(&corrupt, b"not a sqlite database").map_err(|e| AppError::io(&corrupt, e))?;
+
+    let guard = lock_backup_file_operations();
+    assert!(Database::cleanup_db_backups(&guard, dir, None, &[]).is_err());
+    assert!(completed.exists());
+    assert!(older.exists());
+    assert!(corrupt.exists());
+    Ok(())
+}
+
+#[test]
+#[serial]
+fn safety_backup_prunes_only_after_the_protected_operation_succeeds() -> Result<(), AppError> {
+    let _test_home = TestHomeGuard::new();
+    let db = Database::init()?;
+    let previous = db
+        .backup_database_file()?
+        .expect("file-backed database should create a backup");
+    let older = previous
+        .parent()
+        .unwrap()
+        .join("db_backup_20000101_000000.db");
+    std::fs::copy(&previous, &older).map_err(|error| AppError::io(&older, error))?;
+    set_backup_modified(&older, 946_684_800)?;
+
+    let pending = db.begin_safety_backup()?;
+    let failed_operation_safety = pending.backup.as_ref().unwrap().path.clone();
+    assert!(previous.exists());
+    assert!(older.exists());
+    drop(pending);
+    assert!(previous.exists());
+    assert!(older.exists());
+    assert!(failed_operation_safety.exists());
+
+    let pending = db.begin_safety_backup()?;
+    let successful_operation_safety = pending.backup.as_ref().unwrap().path.clone();
+    assert!(previous.exists());
+    assert!(older.exists());
+    pending.complete();
+    assert!(previous.exists());
+    assert!(older.exists());
+    assert!(failed_operation_safety.exists());
+    assert!(successful_operation_safety.exists());
+
+    // A restart clears the in-process hold, then normal validation may
+    // converge the completed snapshots to the latest one.
+    BACKUP_RETENTION_SUSPENDED.store(false, Ordering::Release);
+    let guard = lock_backup_file_operations();
+    Database::cleanup_db_backups(
+        &guard,
+        successful_operation_safety.parent().unwrap(),
+        None,
+        &[],
+    )?;
+    assert!(!previous.exists());
+    assert!(!older.exists());
+    assert!(!failed_operation_safety.exists());
+    assert!(successful_operation_safety.exists());
+    Ok(())
+}
+
+#[test]
+#[serial]
+fn retention_defers_for_sqlite_sidecars_or_future_schema() -> Result<(), AppError> {
+    let _test_home = TestHomeGuard::new();
+    let db = Database::init()?;
+    let completed = db
+        .backup_database_file()?
+        .expect("file-backed database should create a backup");
+    let dir = completed.parent().unwrap();
+    let older = dir.join("db_backup_20000101_000000.db");
+    std::fs::copy(&completed, &older).map_err(|e| AppError::io(&older, e))?;
+    set_backup_modified(&older, 946_684_800)?;
+
+    let mut sidecar_name = completed.as_os_str().to_os_string();
+    sidecar_name.push("-wal");
+    let sidecar = std::path::PathBuf::from(sidecar_name);
+    std::fs::write(&sidecar, b"in use").map_err(|e| AppError::io(&sidecar, e))?;
+    {
+        let guard = lock_backup_file_operations();
+        let error = Database::cleanup_db_backups(&guard, dir, None, &[])
+            .expect_err("an in-use sidecar must defer retention");
+        assert!(error.to_string().contains("正在使用"), "{error}");
+    }
+    assert!(completed.exists());
+    assert!(older.exists());
+    assert!(sidecar.exists());
+    std::fs::remove_file(&sidecar).map_err(|e| AppError::io(&sidecar, e))?;
+
+    let future = dir.join("db_backup_20990101_000000.db");
+    std::fs::copy(&completed, &future).map_err(|e| AppError::io(&future, e))?;
+    {
+        let conn = Connection::open(&future)?;
+        Database::set_user_version(&conn, crate::database::SCHEMA_VERSION + 1)?;
+    }
+    let guard = lock_backup_file_operations();
+    let error = Database::cleanup_db_backups(&guard, dir, None, &[])
+        .expect_err("a future-schema snapshot must defer retention");
+    assert!(error.to_string().contains("版本过新"), "{error}");
+    assert!(completed.exists());
+    assert!(older.exists());
+    assert!(future.exists());
+    Ok(())
+}
+
+#[test]
+#[serial]
+fn retention_keeps_older_backups_when_newest_cannot_be_restored() -> Result<(), AppError> {
+    let _test_home = TestHomeGuard::new();
+    let db = Database::init()?;
+    let completed = db
+        .backup_database_file()?
+        .expect("file-backed database should create a backup");
+    let dir = completed.parent().unwrap();
+    let malformed = dir.join("db_backup_20990101_000000.db");
+    std::fs::copy(&completed, &malformed).map_err(|e| AppError::io(&malformed, e))?;
+    {
+        let conn = Connection::open(&malformed)?;
+        conn.execute_batch("DROP TABLE providers; CREATE TABLE providers (id TEXT);")?;
+    }
+    let next_second = std::time::SystemTime::now()
+        .duration_since(std::time::SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        + 1;
+    set_backup_modified(&malformed, next_second)?;
+    Database::validate_completed_database_backup(&malformed)?;
+
+    let guard = lock_backup_file_operations();
+    assert!(Database::cleanup_db_backups(&guard, dir, None, &[]).is_err());
+    assert!(
+        completed.exists(),
+        "the previous restorable snapshot must remain"
+    );
+    assert!(
+        malformed.exists(),
+        "the suspect snapshot must not be deleted"
+    );
+    Ok(())
+}
+
+#[test]
+#[serial]
+fn retention_accepts_a_restorable_v25_backup_without_modifying_it() -> Result<(), AppError> {
+    let _test_home = TestHomeGuard::new();
+    let db = Database::init()?;
+    let older = db
+        .backup_database_file()?
+        .expect("file-backed database should create a backup");
+    let dir = older.parent().unwrap();
+    let v25 = dir.join("db_backup_20990101_000000.db");
+    std::fs::copy(&older, &v25).map_err(|error| AppError::io(&v25, error))?;
+    {
+        let conn = Connection::open(&v25)?;
+        conn.execute_batch(
+            "ALTER TABLE mcp_servers DROP COLUMN enabled_workbuddy;
+             ALTER TABLE skills DROP COLUMN enabled_workbuddy;
+             PRAGMA user_version = 25;",
+        )?;
+    }
+    let next_second = std::time::SystemTime::now()
+        .duration_since(std::time::SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        + 1;
+    set_backup_modified(&v25, next_second)?;
+    let guard = lock_backup_file_operations();
+    Database::cleanup_db_backups(&guard, dir, None, &[])?;
+    assert!(!older.exists());
+    assert!(v25.exists());
+    let conn = Connection::open_with_flags(&v25, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    assert_eq!(Database::get_user_version(&conn)?, 25);
+    assert!(!Database::get_table_columns(&conn, "mcp_servers")?
+        .iter()
+        .any(|column| column == "enabled_workbuddy"));
+    Ok(())
+}
+
+#[test]
 #[serial]
 fn backup_publish_retries_a_noclobber_name_collision() -> Result<(), AppError> {
     let _test_home = TestHomeGuard::new();
@@ -1713,25 +2045,38 @@ fn backup_publish_retries_a_noclobber_name_collision() -> Result<(), AppError> {
     let published_path = {
         let backup_file_guard = lock_backup_file_operations();
         let conn = crate::database::lock_conn!(db.conn);
-        Database::backup_database_file_from_conn_with_hook(
+        let mut published = Database::backup_database_file_from_conn_with_hook(
             &backup_file_guard,
             &conn,
-            &[],
-            |_, target_path| {
+            |temp_path, target_path| {
                 claimed_path = Some(target_path.to_path_buf());
-                std::fs::write(target_path, b"claimed by another process")
-                    .map_err(|e| AppError::io(target_path, e))?;
+                std::fs::copy(temp_path, target_path).map_err(|e| AppError::io(target_path, e))?;
+                let claimed = Connection::open(target_path)?;
+                claimed.execute(
+                    "INSERT INTO providers (id, app_type, name, settings_config, meta)
+                     VALUES ('claimed', 'claude', 'Claimed', '{}', '{}')",
+                    [],
+                )?;
                 Ok(())
             },
         )?
-        .expect("file-backed database should create a backup")
+        .expect("file-backed database should create a backup");
+        Database::cleanup_after_published_backup(&backup_file_guard, &mut published, &[]);
+        published.path.clone()
     };
 
     let claimed_path = claimed_path.expect("publish hook should receive the first target");
     assert_ne!(published_path, claimed_path);
+    let claimed_conn =
+        Connection::open_with_flags(&claimed_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let claimed_count: i64 = claimed_conn.query_row(
+        "SELECT COUNT(*) FROM providers WHERE id = 'claimed'",
+        [],
+        |row| row.get(0),
+    )?;
     assert_eq!(
-        std::fs::read(&claimed_path).map_err(|e| AppError::io(&claimed_path, e))?,
-        b"claimed by another process"
+        claimed_count, 1,
+        "the concurrently claimed file must remain untouched"
     );
     let published_conn =
         Connection::open_with_flags(&published_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
@@ -1775,13 +2120,13 @@ fn concurrent_backup_renames_never_overwrite_the_shared_target() -> Result<(), A
         let source_path = db
             .backup_database_file()?
             .expect("file-backed database should create a backup");
-        source_filenames.push(
-            source_path
-                .file_name()
-                .expect("backup should have a filename")
-                .to_string_lossy()
-                .into_owned(),
-        );
+        let generated_name = source_path
+            .file_name()
+            .expect("backup should have a filename")
+            .to_string_lossy()
+            .into_owned();
+        // Renamed snapshots are intentionally outside automatic retention.
+        source_filenames.push(Database::rename_backup(&generated_name, provider_id)?);
     }
 
     let barrier = std::sync::Arc::new(std::sync::Barrier::new(3));
@@ -1997,7 +2342,7 @@ fn sync_import_safety_backup_captures_late_local_writes() -> Result<(), AppError
 
 #[test]
 #[serial]
-fn restore_with_retain_one_keeps_source_and_exact_safety_snapshot() -> Result<(), AppError> {
+fn restore_keeps_both_until_success_then_retains_the_safety_snapshot() -> Result<(), AppError> {
     let _test_home = TestHomeGuard::new();
     let _settings = SettingsGuard::with_backup_retain_count(1);
     let db = Database::init()?;
@@ -2020,8 +2365,13 @@ fn restore_with_retain_one_keeps_source_and_exact_safety_snapshot() -> Result<()
         .to_string_lossy()
         .into_owned();
     let backup_dir = crate::config::get_app_config_dir().join("backups");
-    let stale_path = backup_dir.join("stale-unprotected.db");
-    std::fs::write(&stale_path, b"stale").map_err(|e| AppError::io(&stale_path, e))?;
+    let stale_path = backup_dir.join("db_backup_20000101_000000.db");
+    std::fs::copy(&source_path, &stale_path).map_err(|e| AppError::io(&stale_path, e))?;
+    for path in [&source_path, &stale_path] {
+        set_backup_modified(path, 946_684_800)?;
+    }
+    let unknown_path = backup_dir.join("user-renamed.db");
+    std::fs::write(&unknown_path, b"user file").map_err(|e| AppError::io(&unknown_path, e))?;
 
     {
         let conn = crate::database::lock_conn!(db.conn);
@@ -2033,11 +2383,19 @@ fn restore_with_retain_one_keeps_source_and_exact_safety_snapshot() -> Result<()
         )?;
     }
 
-    let safety_id = db.restore_from_backup(&source_filename)?;
+    let safety_id = db.restore_from_backup_with_hook(&source_filename, |safety_path| {
+        assert!(source_path.exists(), "restore source must remain in use");
+        assert!(stale_path.exists(), "retention must wait for replacement");
+        assert!(
+            safety_path.is_some_and(Path::exists),
+            "safety snapshot must exist"
+        );
+        Ok(())
+    })?;
     let safety_path = backup_dir.join(format!("{safety_id}.db"));
     assert!(
-        source_path.exists(),
-        "selected restore source must be retained"
+        !source_path.exists(),
+        "older managed restore source is removed only after success"
     );
     assert!(
         safety_path.exists(),
@@ -2047,6 +2405,11 @@ fn restore_with_retain_one_keeps_source_and_exact_safety_snapshot() -> Result<()
         !stale_path.exists(),
         "retention should still remove an unprotected stale backup"
     );
+    assert_eq!(
+        std::fs::read(&unknown_path).map_err(|e| AppError::io(&unknown_path, e))?,
+        b"user file",
+        "unrecognized user files must not be removed"
+    );
 
     let backup_count = std::fs::read_dir(&backup_dir)
         .map_err(|e| AppError::io(&backup_dir, e))?
@@ -2055,7 +2418,7 @@ fn restore_with_retain_one_keeps_source_and_exact_safety_snapshot() -> Result<()
         .count();
     assert_eq!(
         backup_count, 2,
-        "retain=1 may be exceeded temporarily to protect both recovery endpoints"
+        "one managed snapshot and the unrecognized user file remain"
     );
 
     let live_provider: String = {
@@ -2077,165 +2440,167 @@ fn restore_with_retain_one_keeps_source_and_exact_safety_snapshot() -> Result<()
 
 #[test]
 #[serial]
-fn size_limit_is_off_unless_the_user_sets_one() -> Result<(), AppError> {
+fn failed_restore_keeps_source_safety_and_older_snapshots() -> Result<(), AppError> {
     let _test_home = TestHomeGuard::new();
-    let dir = backups_dir()?;
-    let backups = [
-        write_aged_file(&dir, "a.db", MIB, 3 * 3600)?,
-        write_aged_file(&dir, "b.db", MIB, 2 * 3600)?,
-        write_aged_file(&dir, "c.db", MIB, 3600)?,
-    ];
-
-    // Unset (the default after an upgrade) and an explicit 0 both mean
-    // unlimited: no restore point may disappear because of the new setting.
-    for max_total_mb in [None, Some(0)] {
-        let _settings = SettingsGuard::with_backup_limits(10, max_total_mb);
-        assert_eq!(crate::settings::effective_backup_max_total_bytes(), None);
-        Database::tidy_backup_dir()?;
-        let guard = lock_backup_file_operations();
-        Database::cleanup_db_backups(&guard, &dir, &[])?;
-        drop(guard);
-        for backup in &backups {
-            assert!(backup.exists(), "{} must be kept", backup.display());
-        }
+    let db = Database::init()?;
+    let source = db
+        .backup_database_file()?
+        .expect("file-backed database should create a backup");
+    let source_name = source.file_name().unwrap().to_string_lossy().into_owned();
+    let older = source
+        .parent()
+        .unwrap()
+        .join("db_backup_20000101_000000.db");
+    std::fs::copy(&source, &older).map_err(|e| AppError::io(&older, e))?;
+    set_backup_modified(&older, 946_684_800)?;
+    {
+        let conn = crate::database::lock_conn!(db.conn);
+        conn.execute(
+            "INSERT INTO providers (id, app_type, name, settings_config, meta)
+             VALUES ('live-before-failure', 'claude', 'Live', '{}', '{}')",
+            [],
+        )?;
     }
-    Ok(())
-}
 
-#[test]
-#[serial]
-fn size_limit_trims_oldest_backups_until_the_folder_fits() -> Result<(), AppError> {
-    let _test_home = TestHomeGuard::new();
-    let _settings = SettingsGuard::with_backup_limits(10, Some(2));
-    let dir = backups_dir()?;
-    let oldest = write_aged_file(&dir, "a.db", MIB, 3 * 3600)?;
-    let middle = write_aged_file(&dir, "b.db", MIB, 2 * 3600)?;
-    let newest = write_aged_file(&dir, "c.db", MIB, 3600)?;
-
-    Database::tidy_backup_dir()?;
-
-    assert!(!oldest.exists(), "3 MiB > 2 MiB: the oldest backup goes");
-    assert!(middle.exists(), "2 MiB fits the limit: trimming stops");
-    assert!(newest.exists());
-    Ok(())
-}
-
-#[test]
-#[serial]
-fn size_limit_keeps_the_newest_backup_even_when_it_alone_is_too_big() -> Result<(), AppError> {
-    let _test_home = TestHomeGuard::new();
-    let _settings = SettingsGuard::with_backup_limits(10, Some(1));
-    let dir = backups_dir()?;
-    let older = write_aged_file(&dir, "a.db", MIB, 2 * 3600)?;
-    let newest = write_aged_file(&dir, "b.db", 2 * MIB, 3600)?;
-
-    Database::tidy_backup_dir()?;
-
-    assert!(!older.exists());
-    assert!(
-        newest.exists(),
-        "the newest restore point is kept even above the limit"
+    let mut safety = None;
+    let result = db.restore_from_backup_with_hook(&source_name, |path| {
+        safety = path.map(Path::to_path_buf);
+        Err(AppError::Config(
+            "simulated replacement failure".to_string(),
+        ))
+    });
+    assert!(result.is_err());
+    assert!(source.exists());
+    assert!(older.exists());
+    assert!(safety.as_ref().is_some_and(|path| path.exists()));
+    let conn = crate::database::lock_conn!(db.conn);
+    let count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM providers WHERE id = 'live-before-failure'",
+        [],
+        |row| row.get(0),
+    )?;
+    assert_eq!(
+        count, 1,
+        "failed replacement must not change the live database"
     );
     Ok(())
 }
 
-#[test]
-#[serial]
-fn size_limit_never_deletes_a_protected_restore_source() -> Result<(), AppError> {
-    let _test_home = TestHomeGuard::new();
-    let _settings = SettingsGuard::with_backup_limits(10, Some(1));
-    let dir = backups_dir()?;
-    let source = write_aged_file(&dir, "source.db", MIB, 3 * 3600)?;
-    let middle = write_aged_file(&dir, "b.db", MIB, 2 * 3600)?;
-    let newest = write_aged_file(&dir, "c.db", MIB, 3600)?;
-
-    let guard = lock_backup_file_operations();
-    Database::cleanup_db_backups(&guard, &dir, &[source.as_path()])?;
-    drop(guard);
-
-    assert!(source.exists(), "the restore source is protected");
-    assert!(!middle.exists());
+/// Use the production backup writer so trimming is exercised against restorable SQLite
+/// snapshots, including a keeper larger than the configured cap.
+fn capacity_fixture(db: &Database) -> Result<[std::path::PathBuf; 3], AppError> {
+    {
+        let conn = crate::database::lock_conn!(db.conn);
+        conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES ('capacity_fixture', hex(zeroblob(?1)))",
+            [MIB as i64],
+        )?;
+    }
+    let latest = db.backup_database_file()?.expect("file-backed database");
     assert!(
-        newest.exists(),
-        "the folder may stay above the limit to keep both"
+        latest
+            .metadata()
+            .map_err(|e| AppError::io(&latest, e))?
+            .len()
+            > MIB as u64
     );
-    Ok(())
+    let dir = latest.parent().unwrap();
+    let older = dir.join("db_backup_20000101_000000.db");
+    let middle = dir.join("db_backup_20010101_000000.db");
+    for (path, timestamp) in [(&older, 946_684_800), (&middle, 978_307_200)] {
+        std::fs::copy(&latest, path).map_err(|e| AppError::io(path, e))?;
+        set_backup_modified(path, timestamp)?;
+    }
+    Ok([older, middle, latest])
 }
 
 #[test]
 #[serial]
-fn periodic_run_applies_the_size_limit_without_a_new_backup() -> Result<(), AppError> {
-    let _test_home = TestHomeGuard::new();
-    let _settings = SettingsGuard::with_backup_limits(10, Some(2));
-    // Pin the interval: other tests can leave a shorter one in the shared
-    // settings, which would make a backup due below.
-    update_settings(AppSettings {
-        backup_interval_hours: Some(24),
-        ..get_settings()
-    })?;
+fn optional_size_limit_preserves_manual_files_and_the_latest_restorable_snapshot(
+) -> Result<(), AppError> {
+    let _home = TestHomeGuard::new();
     let db = Database::init()?;
     let dir = backups_dir()?;
-    // Init rebuilds the sentinel DB for incremental auto-vacuum and backs it
-    // up first; drop that backup so the folder holds exactly the files below.
-    for entry in std::fs::read_dir(&dir).map_err(|e| AppError::io(&dir, e))? {
-        let path = entry.map_err(|e| AppError::io(&dir, e))?.path();
-        std::fs::remove_file(&path).map_err(|e| AppError::io(&path, e))?;
+    let unknown = write_aged_file(&dir, "user-export.db", MIB, 3 * 3600)?;
+    let unknown_bytes = std::fs::read(&unknown).map_err(|e| AppError::io(&unknown, e))?;
+    for cap in [None, Some(0), Some(1), Some(20)] {
+        let _settings = SettingsGuard::with_backup_limits(10, cap);
+        let [older, middle, latest] = capacity_fixture(&db)?;
+        let source = dir.join("manual-snapshot.db");
+        std::fs::copy(&latest, &source).map_err(|e| AppError::io(&source, e))?;
+        assert_eq!(
+            crate::settings::effective_backup_max_total_bytes(),
+            cap.filter(|n| *n > 0).map(|n| u64::from(n) * MIB as u64)
+        );
+        db.periodic_backup_if_needed()?;
+        assert!(!older.exists());
+        assert!(!middle.exists());
+        assert!(latest.exists());
+        let restored = Database::open_immutable_backup(&latest)?;
+        let payload_len: i64 = restored.query_row(
+            "SELECT length(value) FROM settings WHERE key='capacity_fixture'",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(payload_len, 2 * MIB as i64);
+        assert_eq!(
+            std::fs::read(&unknown).map_err(|e| AppError::io(&unknown, e))?,
+            unknown_bytes
+        );
+        assert_eq!(
+            std::fs::read(&source).map_err(|e| AppError::io(&source, e))?,
+            std::fs::read(&latest).map_err(|e| AppError::io(&latest, e))?
+        );
+        assert_eq!(
+            std::fs::read_dir(&dir)
+                .map_err(|e| AppError::io(&dir, e))?
+                .filter_map(Result::ok)
+                .filter(|entry| super::managed_database_backup_key(&entry.file_name()).is_some())
+                .count(),
+            1
+        );
     }
-    let oldest = write_aged_file(&dir, "a.db", MIB, 3 * 3600)?;
-    let middle = write_aged_file(&dir, "b.db", MIB, 2 * 3600)?;
-    // Newer than the 24h interval, so no backup is due.
-    let newest = write_aged_file(&dir, "c.db", MIB, 3600)?;
-
-    db.periodic_backup_if_needed()?;
-
-    let backup_count = std::fs::read_dir(&dir)
-        .map_err(|e| AppError::io(&dir, e))?
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "db"))
-        .count();
-    assert_eq!(backup_count, 2, "no new backup was due");
-    assert!(!oldest.exists());
-    assert!(middle.exists());
-    assert!(newest.exists());
     Ok(())
 }
 
 #[test]
 #[serial]
-fn removing_a_backup_also_removes_its_sqlite_sidecars() -> Result<(), AppError> {
-    let _test_home = TestHomeGuard::new();
-    let _settings = SettingsGuard::with_backup_retain_count(1);
-    let dir = backups_dir()?;
-    let old = write_aged_file(&dir, "old.db", 16, 2 * 3600)?;
-    let mut old_sidecars = Vec::new();
-    for name in ["old.db-journal", "old.db-wal", "old.db-shm"] {
-        old_sidecars.push(write_aged_file(&dir, name, 16, 2 * 3600)?);
-    }
-    let kept = write_aged_file(&dir, "kept.db", 16, 3600)?;
-    let kept_wal = write_aged_file(&dir, "kept.db-wal", 16, 3600)?;
-
+fn size_limit_preserves_an_older_snapshot_during_restore() -> Result<(), AppError> {
+    let _home = TestHomeGuard::new();
+    let _settings = SettingsGuard::with_backup_limits(10, Some(1));
+    let db = Database::init()?;
+    let [source, middle, latest] = capacity_fixture(&db)?;
+    let dir = latest.parent().unwrap();
     let guard = lock_backup_file_operations();
-    Database::cleanup_db_backups(&guard, &dir, &[])?;
-    drop(guard);
+    Database::cleanup_db_backups(&guard, dir, None, &[source.as_path()])?;
+    assert!(source.exists());
+    assert!(!middle.exists());
+    assert!(latest.exists());
+    Database::cleanup_db_backups(&guard, dir, None, &[])?;
+    assert!(!source.exists());
+    assert!(latest.exists());
+    Ok(())
+}
 
-    assert!(!old.exists());
-    for sidecar in &old_sidecars {
-        assert!(
-            !sidecar.exists(),
-            "{} must go with old.db",
-            sidecar.display()
-        );
+#[test]
+#[serial]
+fn cleanup_and_explicit_delete_preserve_a_snapshot_with_sqlite_sidecars() -> Result<(), AppError> {
+    let _home = TestHomeGuard::new();
+    let _settings = SettingsGuard::with_backup_limits(1, Some(1));
+    let db = Database::init()?;
+    let [oldest, middle, latest] = capacity_fixture(&db)?;
+    let dir = latest.parent().unwrap();
+    let journal = write_aged_file(dir, "db_backup_20000101_000000.db-journal", 16, 7200)?;
+    let wal = write_aged_file(dir, "db_backup_20000101_000000.db-wal", 16, 7200)?;
+    let shm = write_aged_file(dir, "db_backup_20000101_000000.db-shm", 16, 7200)?;
+    {
+        let guard = lock_backup_file_operations();
+        assert!(Database::cleanup_db_backups(&guard, dir, None, &[]).is_err());
     }
-    assert!(kept.exists());
-    assert!(
-        kept_wal.exists(),
-        "sidecars of a kept backup are left alone"
-    );
-
-    // Deleting from the backup list takes the sidecars along as well.
-    Database::delete_backup("kept.db")?;
-    assert!(!kept.exists());
-    assert!(!kept_wal.exists());
+    assert!(Database::delete_backup("db_backup_20000101_000000.db").is_err());
+    for path in [&oldest, &middle, &latest, &journal, &wal, &shm] {
+        assert!(path.exists(), "{}", path.display());
+    }
     Ok(())
 }
 
@@ -2272,6 +2637,86 @@ fn tidy_removes_only_stale_backup_temp_files() -> Result<(), AppError> {
 #[cfg(windows)]
 #[test]
 #[serial]
+fn restore_excludes_writers_and_replacement_for_the_entire_source_copy() -> Result<(), AppError> {
+    let _home = TestHomeGuard::new();
+    let db = Database::init()?;
+    db.set_setting("restore-guard-marker", "snapshot")?;
+    let backup = db.backup_database_file()?.expect("file-backed database");
+    let source = backups_dir()?.join("guarded-source.db");
+    std::fs::copy(&backup, &source).unwrap();
+    db.set_setting("restore-guard-marker", "live")?;
+
+    let writer = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&source)
+        .unwrap();
+    assert!(db.restore_from_backup("guarded-source.db").is_err());
+    assert_eq!(
+        db.get_setting("restore-guard-marker")?.as_deref(),
+        Some("live")
+    );
+    assert!(source.exists());
+    drop(writer);
+
+    struct ContendingWriter<'a> {
+        source: &'a Path,
+        replacement: &'a Path,
+        staged: Vec<u8>,
+    }
+    impl std::io::Write for ContendingWriter<'_> {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            if self.staged.is_empty() {
+                let write_error = std::fs::OpenOptions::new()
+                    .write(true)
+                    .open(self.source)
+                    .expect_err("a writer must be rejected while staging the source");
+                assert_eq!(write_error.raw_os_error(), Some(32), "{write_error}");
+                let rename_error = std::fs::rename(self.replacement, self.source)
+                    .expect_err("the locked source must not be replaced");
+                assert!(
+                    matches!(rename_error.raw_os_error(), Some(5 | 32)),
+                    "{rename_error}"
+                );
+            }
+            self.staged.extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let replacement = source.with_extension("replacement");
+    std::fs::write(&replacement, b"replacement fixture").unwrap();
+    let expected = std::fs::read(&source).unwrap();
+    let mut competing = ContendingWriter {
+        source: &source,
+        replacement: &replacement,
+        staged: Vec::new(),
+    };
+    Database::copy_locked_restore_source(&source, &mut competing)?;
+    assert!(!expected.is_empty());
+    assert_eq!(competing.staged, expected);
+    assert_eq!(std::fs::read(&source).unwrap(), expected);
+    db.restore_from_backup("guarded-source.db")?;
+    assert_eq!(
+        db.get_setting("restore-guard-marker")?.as_deref(),
+        Some("snapshot")
+    );
+    drop(
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&source)
+            .unwrap(),
+    );
+    std::fs::rename(&replacement, &source).expect("replacement is permitted after the copy");
+    assert_eq!(std::fs::read(&source).unwrap(), b"replacement fixture");
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+#[serial]
 fn restore_protects_case_variant_source_path_from_retention() -> Result<(), AppError> {
     let _test_home = TestHomeGuard::new();
     let _settings = SettingsGuard::with_backup_retain_count(1);
@@ -2292,11 +2737,20 @@ fn restore_protects_case_variant_source_path_from_retention() -> Result<(), AppE
             .to_ascii_uppercase()
     );
 
-    db.restore_from_backup(&case_variant)?;
-    assert!(
-        source_path.exists(),
-        "retention must recognize a case-variant path as the selected source"
-    );
+    let safety_id = db.restore_from_backup_with_hook(&case_variant, |safety_path| {
+        assert!(
+            source_path.exists(),
+            "the case-variant source must remain throughout replacement"
+        );
+        assert!(safety_path.is_some_and(Path::exists));
+        Ok(())
+    })?;
+    assert!(!source_path.exists());
+    assert!(source_path
+        .parent()
+        .unwrap()
+        .join(format!("{safety_id}.db"))
+        .exists());
     Ok(())
 }
 

@@ -310,7 +310,8 @@
     "formSubtitleStack": "{{app}} (Aggregationsmodus)",
     "editCurrentNoticeFile": "Dies ist der verwendete Anbieter. Beim Speichern wird er sofort geschrieben nach",
     "editCurrentNoticeFileEnd": "; die nächste Anfrage verwendet ihn.",
-    "editCurrentNotice": "Dies ist der verwendete Anbieter. Das Speichern wirkt sofort; die nächste Anfrage verwendet die neuen Einstellungen."
+    "editCurrentNotice": "Dies ist der verwendete Anbieter. Das Speichern wirkt sofort; die nächste Anfrage verwendet die neuen Einstellungen.",
+    "nativeAccountManaged": "Eine lokale Verbindungskonfiguration wurde erkannt. {{app}} verwaltet den Anmeldestatus, den Kontowechsel und die Bearbeitung."
   },
   "claudeCode": {
     "needsRouting": "Routing erforderlich"
@@ -620,7 +621,7 @@
     "backupId": "Sicherungs-ID",
     "backupManager": {
       "title": "Datenbanksicherungen",
-      "description": "Automatische Datenbank-Snapshots zur Wiederherstellung eines früheren Zustands",
+      "description": "CC Switch behält nur die neueste von ihm erstellte Datenbanksicherung. Umbenannte oder nicht erkannte Dateien bleiben bei der automatischen Bereinigung erhalten.",
       "empty": "Noch keine Sicherungen",
       "restore": "Wiederherstellen",
       "restoring": "Wird wiederhergestellt …",
@@ -629,8 +630,8 @@
       "restoreSuccess": "Wiederherstellung erfolgreich! Sicherheitskopie erstellt",
       "restoreFailed": "Wiederherstellung fehlgeschlagen",
       "safetyBackupId": "ID der Sicherheitskopie",
-      "intervalLabel": "Intervall für automatische Sicherung",
-      "retainLabel": "Aufbewahrung von Sicherungen",
+      "intervalLabel": "Intervall für automatische Datenbanksicherungen",
+      "retainLabel": "Anzahl der Konfigurationssicherungen für Hermes und OpenClaw",
       "maxTotalLabel": "Größenlimit für Sicherungen",
       "maxTotalUnlimited": "Kein Limit",
       "maxTotalHint": "Standardmäßig deaktiviert. Wenn ein Limit gesetzt ist, werden die ältesten Sicherungen gelöscht, sobald der Sicherungsordner diese Größe überschreitet. Die neueste Sicherung und jede Sicherung, die eine Wiederherstellung verwendet, bleiben immer erhalten. Daher kann der Ordner über dem Limit bleiben, wenn eine einzelne Sicherung größer ist. Gilt ab der nächsten Sicherung oder der täglichen Wartung.",
@@ -1239,6 +1240,69 @@
         "invalidResponse": "Der Dienst hat ungültige Daten zurückgegeben",
         "unavailable": "Der Dienst konnte keine Daten liefern"
       }
+    },
+    "detectConfigDirectories": "Verzeichnisse erkennen",
+    "currentConfigDirectory": "Derzeit von CC Switch verwendetes Verzeichnis",
+    "configDirectorySourceCurrent": "Aktuelle Einstellung",
+    "configDirectorySourceDefault": "Standardspeicherort",
+    "configDirectorySourceProcess": "Umgebungsvariable des Prozesses {{name}}",
+    "configDirectorySourceUser": "Umgebungsvariable des Benutzers {{name}}",
+    "configDirectorySourceSystem": "Umgebungsvariable des Systems {{name}}",
+    "adoptConfigDirectory": "Dieses Verzeichnis verwenden",
+    "detectedDirectorySaveHint": "Speichern Sie nach der Verzeichnisauswahl, um die Änderung zu übernehmen.",
+    "configDirectoryMissing": "Das Verzeichnis fehlt oder konnte nicht überprüft werden",
+    "noConfigDirectoriesDetected": "Keine infrage kommenden Verzeichnisse gefunden",
+    "configDirectoryDetectionFailed": "Die Verzeichniserkennung ist fehlgeschlagen. Versuchen Sie es erneut.",
+    "zcodeConfigDir": "ZCode-Konfigurationsverzeichnis",
+    "zcodeConfigDirDescription": "Legt ein anderes ZCode-Konfigurationsverzeichnis fest (Standard: ~/.zcode)",
+    "qoderGateway": {
+      "credential": "Quelle der Zugangsdaten",
+      "apiKeySource": "Explizit angegebener API-Schlüssel",
+      "unavailableAccount": "Von CC Switch verwaltetes Codex-Konto nicht verfügbar",
+      "refreshAccounts": "Codex-Konten in CC Switch aktualisieren",
+      "planRequirements": "Verwenden Sie das ausdrücklich ausgewählte, von CC Switch verwaltete Codex-Konto. Senden Sie den vollständigen Eingabeverlauf ausschließlich über die Responses-API mit store=false und stream=true. Es wird kein anderes Konto als Ersatz verwendet.",
+      "loadModels": "Modelle dieses Kontos laden",
+      "availableModels": "Verfügbare Modelle des Kontos",
+      "scope": "Zugriff auf Modelle von Drittanbietern über ein isoliertes Qoder-Gateway. Die Anmeldung bei Qoder, die Codex-Standardeinstellungen und die native Konfiguration bleiben unverändert. Stellen Sie in Qoder den zum unten gewählten Anbieter passenden API-Typ ein.",
+      "selected": "Ausgewählt",
+      "select": "Anbieter auswählen",
+      "edit": "Anbieter bearbeiten",
+      "remove": "Anbieter entfernen",
+      "name": "Anbietername",
+      "baseUrl": "Basis-URL des Upstream-Anbieters",
+      "apiKey": "API-Schlüssel des Upstream-Anbieters (beim Bearbeiten leer lassen, um den vorhandenen Schlüssel beizubehalten)",
+      "format": "Anbieter-API",
+      "models": "Modell-IDs (eine pro Zeile)",
+      "save": "Gateway-Anbieter speichern",
+      "cancel": "Bearbeitung abbrechen",
+      "start": "Gateway starten und Verbindungsdaten anzeigen",
+      "setup": "Geben Sie bei benutzerdefinierten Modellen in Qoder diese Basis-URL, den lokalen Gateway-Schlüssel, den gewählten API-Typ und eine der aufgeführten Modell-IDs an. Die Upstream-Zugangsdaten verbleiben in CC Switch.",
+      "localUrl": "Lokale Basis-URL des Gateways",
+      "localKey": "Lokaler Gateway-Schlüssel"
+    },
+    "qoderAuth": {
+      "scope": "Verwalten Sie ausdrücklich angelegte Autorisierungsprofile. Die Auswahl wechselt das Desktop-Konto nicht. Die Anmeldung und Abmeldung über die offizielle CLI erfolgen separat. Das Aufheben einer Verknüpfung widerruft keine Zugangsdaten.",
+      "selected": "Ausgewähltes Profil",
+      "unverified": "Konto nicht verifiziert",
+      "lastVerified": "Zuletzt verifiziert",
+      "verify": "Konto verifizieren (ohne automatische Zuordnung)",
+      "openCli": "Offizielle Konto-CLI öffnen",
+      "cliRequested": "Das Öffnen des Konto-Terminals wurde angefordert. Führen Sie dort /login, /status oder /logout aus und verifizieren Sie anschließend dieses Profil. Dadurch wird weder die Anmeldung bestätigt noch das Desktop-Konto gewechselt.",
+      "select": "Profil auswählen",
+      "edit": "Bearbeiten / neu verknüpfen",
+      "unlink": "Profilverknüpfung aufheben",
+      "deselect": "Profilauswahl aufheben",
+      "add": "Autorisierungsprofil hinzufügen",
+      "label": "Profilname",
+      "cliPath": "Qoder CN CLI (automatisch erkannt, bei Bedarf ändern)",
+      "nodePath": "Ausführbare Node-Datei (optional, sonst über PATH ermittelt)",
+      "source": "Autorisierungsquelle",
+      "pat": "Umgebungsvariablen-Verweis auf einen offiziellen PAT",
+      "native": "Explizit angegebenes Verzeichnis für die native CLI-Anmeldung",
+      "env": "Name der Umgebungsvariablen (ohne Token)",
+      "configDir": "Konfigurationsverzeichnis der nativen CLI (absoluter Pfad)",
+      "save": "Profilverweis speichern",
+      "cancel": "Abbrechen"
     }
   },
   "apps": {
@@ -1485,7 +1549,8 @@
     }
   },
   "appSwitcher": {
-    "more": "Weitere Apps"
+    "more": "Weitere Apps",
+    "zcode": "ZCode"
   },
   "grokBuild": {
     "apiBackend": "API-Backend",
@@ -2049,7 +2114,9 @@
     "reasoningEffortOff": "Nicht senden",
     "reasoningEffortPassthrough": "Unverändert senden",
     "directModeFormatInUse": "Diese Karte wird im Direktmodus verwendet: Wenn Sie sie mit diesem Format speichern, schlagen Anfragen fehl. Wechseln Sie zuerst zu Routing oder Aggregation.",
-    "directModeFormatSwitch": "Dieses Format funktioniert im Direktmodus nicht; wechseln Sie zu Routing oder Aggregation, um diese Karte zu verwenden."
+    "directModeFormatSwitch": "Dieses Format funktioniert im Direktmodus nicht; wechseln Sie zu Routing oder Aggregation, um diese Karte zu verwenden.",
+    "nativeDefaultModelHint": "Standardmodell für neue {{client}}-Sitzungen. Wählen Sie ein Modell, das dieser Anbieter oder das verwaltete Konto unterstützt.",
+    "nativeManagedAccountRequired": "Wählen Sie zuerst ein vorhandenes, von CC Switch verwaltetes Codex-Konto aus"
   },
   "copilot": {
     "automaticFormat": "Wird automatisch vom Routing gewählt",
@@ -2532,7 +2599,8 @@
       "grokbuild": "Grok Build",
       "pi": "Pi",
       "mcode": "MiniMax Code",
-      "label": "Nach App filtern"
+      "label": "Nach App filtern",
+      "zcode": "ZCode"
     },
     "rawInputLabel": "Roh",
     "sessionSync": {
@@ -3023,7 +3091,8 @@
         "opencode": "OpenCode",
         "openclaw": "OpenClaw",
         "hermes": "Hermes",
-        "mcode": "MiniMax Code"
+        "mcode": "MiniMax Code",
+        "zcode": "ZCode"
       }
     },
     "userLevelPath": "Pfad der MCP-Konfiguration auf Benutzerebene",
@@ -4499,8 +4568,10 @@
       "mcode": "Installiert mit dem offiziellen Skript, mit npm als Fallback",
       "agy": "Installiert mit dem offiziellen Skript",
       "copilot": "Installiert mit npm",
-      "omp": "Installiert mit dem offiziellen Skript"
-    }
+      "omp": "Installiert mit dem offiziellen Skript",
+      "zcode": "Desktop-App. Aktualisierungen erfolgen direkt in ZCode."
+    },
+    "downloadFromSite": "Von der Website herunterladen"
   },
   "appPage": {
     "moreActions": "Weitere Aktionen für {{name}}",
@@ -5603,7 +5674,26 @@
       "editDisabled": "DeepSeek Harness stellt die Modelle dieses Kontos selbst bereit; es gibt nichts zu bearbeiten.",
       "managedHint": "Dieses Konto wird in der Kontoverwaltung verwaltet; die Karte verschwindet nach der Abmeldung."
     },
-    "deleteSessionHint": "Löschen Sie diese Sitzung in DeepSeek Harness, damit der Verlauf konsistent bleibt."
+    "deleteSessionHint": "Löschen Sie diese Sitzung in DeepSeek Harness, damit der Verlauf konsistent bleibt.",
+    "codexOAuth": {
+      "presetName": "ChatGPT-Konto",
+      "description": "Wählen Sie ein Konto aus, das bereits bei CC Switch angemeldet ist. Speichern Sie den Anbieter und aktivieren Sie anschließend seine DSH-Route.",
+      "notEnabled": "Nicht aktiviert",
+      "routeActive": "DSH-Route aktiviert",
+      "routeInactive": "DSH-Route angehalten. Aktivieren Sie sie erneut.",
+      "routeStatusUnavailable": "Routenstatus nicht verfügbar",
+      "activate": "DSH-Route aktivieren",
+      "retryActivation": "DSH-Route erneut aktivieren",
+      "accountRequired": "Wählen Sie ein angemeldetes ChatGPT-Konto aus",
+      "activationFailed": "Die DSH-Route konnte nicht aktiviert werden",
+      "modelRequired": "Fügen Sie mindestens ein Modell hinzu oder wählen Sie eines aus.",
+      "modelInvalid": "Prüfen Sie die Modell-IDs, die Reasoning-Einstellungen und die Kapazitätsgrenzen.",
+      "nonLoopback": "Stellen Sie als Abhöradresse des CC Switch-Proxys eine lokale Adresse wie 127.0.0.1 oder ::1 ein und versuchen Sie es erneut.",
+      "configConflict": "In DSH gibt es bereits einen Anbieter mit dieser ID. Wählen Sie eine andere ID oder lösen Sie den Konflikt in DSH.",
+      "proxyUnavailable": "Der CC Switch-Proxy ist nicht verfügbar. Prüfen Sie die Proxy-Einstellungen und versuchen Sie es erneut.",
+      "activationHint": "Prüfen Sie das ausgewählte ChatGPT-Konto und die DSH-Konfiguration und versuchen Sie es erneut.",
+      "saveFailed": "Der Anbieter konnte nicht gespeichert werden. Prüfen Sie die Anbieter-ID, das ausgewählte Konto und die Modelle. Versuchen Sie es dann erneut."
+    }
   },
   "autoUpdate": {
     "toggle": "Updates automatisch herunterladen",
@@ -5653,7 +5743,16 @@
     "providerNameHint": "Name, der in ZCode angezeigt wird",
     "providerNamePlaceholder": "Mein Anbieter",
     "toggleModelDetails": "Modelldetails ein-/ausblenden",
-    "activationHint": "In ZCode sind alle Anbieter gleichzeitig eingetragen: Beim Speichern wird dieser Anbieter in die Liste von ZCode aufgenommen. Damit er wirkt, wählen Sie ihn in ZCode in der Anbieterauswahl aus."
+    "activationHint": "In ZCode sind alle Anbieter gleichzeitig eingetragen: Beim Speichern wird dieser Anbieter in die Liste von ZCode aufgenommen. Damit er wirkt, wählen Sie ihn in ZCode in der Anbieterauswahl aus.",
+    "addExtraOption": "Hinzufügen",
+    "extraOptionKey": "Schlüssel",
+    "extraOptionKeyPlaceholder": "timeout",
+    "extraOptionValue": "Wert",
+    "extraOptionValuePlaceholder": "600000",
+    "extraOptions": "Zusätzliche Optionen",
+    "extraOptionsHint": "Konfigurieren Sie zusätzliche Anbieteroptionen. Werte werden automatisch als passender Datentyp interpretiert, etwa als Zahl oder boolescher Wert.",
+    "modelName": "Anzeigename",
+    "noExtraOptions": "Keine zusätzlichen Optionen konfiguriert"
   },
   "agy": {
     "official": {
