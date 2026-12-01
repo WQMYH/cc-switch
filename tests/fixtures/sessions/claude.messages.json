@@ -250,7 +250,7 @@
         "callId": "toolu_04Edit",
         "status": "success",
         "preview": "The file /Users/example/Projects/demo-app/Cargo.toml has been updated successfully.",
-        "totalLen": 85,
+        "totalLen": 83,
         "lineCount": 1,
         "truncated": false
       }
@@ -267,7 +267,7 @@
         "callId": "toolu_05Edit",
         "status": "success",
         "preview": "The file /Users/example/Projects/demo-app/src/net/client.rs has been updated successfully.",
-        "totalLen": 92,
+        "totalLen": 90,
         "lineCount": 1,
         "truncated": false
       }
@@ -307,7 +307,7 @@
         "callId": "toolu_06Bash",
         "status": "success",
         "preview": "   Compiling tokio-util v0.7.12\n   Compiling demo-app v0.3.1 (/Users/example/Projects/demo-app)\n    Finished `dev` profile [unoptimized + debuginfo] target(s) in 21.84s",
-        "totalLen": 170,
+        "totalLen": 168,
         "lineCount": 3,
         "truncated": false,
         "exitCode": 0,
@@ -669,7 +669,7 @@
         "callId": "toolu_13Write",
         "status": "success",
         "preview": "File created successfully at: /Users/example/Projects/demo-app/CHANGELOG.md",
-        "totalLen": 77,
+        "totalLen": 75,
         "lineCount": 1,
         "truncated": false
       }

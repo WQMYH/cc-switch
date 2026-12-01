@@ -60,7 +60,8 @@ describe("BackupListSection", () => {
       name: "Hermes and OpenClaw configuration backups to keep",
     });
     expect(toolRetention).toHaveTextContent("10");
-    expect(screen.getAllByRole("combobox")).toHaveLength(2);
+    expect(screen.getByText("Backup Size Limit")).toBeVisible();
+    expect(screen.getAllByRole("combobox")).toHaveLength(3);
 
     await user.click(toolRetention);
     await user.click(await screen.findByRole("option", { name: "5" }));

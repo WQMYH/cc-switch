@@ -1,13 +1,7 @@
 import React from "react";
 import type { AppId } from "@/lib/api/types";
 import type { VisibleApps } from "@/types";
-import {
-  APP_IDS,
-  APP_IDS_WITH,
-  ROUTE_MODE_APP_IDS,
-  appHas,
-  type AppIdWith,
-} from "./appSpecs";
+import { APP_IDS, APP_IDS_WITH, appHas, type AppIdWith } from "./appSpecs";
 export { APP_IDS } from "./appSpecs";
 import {
   ClaudeIcon,
@@ -53,19 +47,12 @@ export function orderAppIds(saved: readonly string[] | undefined): AppId[] {
 
 // Backward-compatible views, all derived from the upstream capability table.
 export type SkillsAppId = AppIdWith<"skills">;
-export type McpAppId = AppIdWith<"mcp">;
 export type ProxyAppId = AppIdWith<"localProxy">;
 export type ModeAppId = AppIdWith<"routeMode">;
 export type StackAppId = AppIdWith<"stack">;
 export type AdditiveAppId = AppIdWith<"additive">;
 export const SKILLS_APP_IDS = APP_IDS_WITH.skills;
 export const MCP_APP_IDS = APP_IDS_WITH.mcp;
-export const PROXY_APP_IDS = APP_IDS_WITH.localProxy;
-export const MODE_APP_IDS = ROUTE_MODE_APP_IDS;
-export const STACK_APP_IDS = APP_IDS_WITH.stack;
-export const ADDITIVE_APP_IDS = APP_IDS_WITH.additive;
-export const PI_FAMILY_APP_IDS = APP_IDS_WITH.piFamily;
-export const EDITOR_VIEW_APP_IDS = APP_IDS_WITH.editorView;
 export const isProxyAppId = (appId: string): appId is ProxyAppId =>
   appHas(appId, "localProxy");
 export const isModeAppId = (appId: string): appId is ModeAppId =>
@@ -74,12 +61,6 @@ export const isStackAppId = (appId: string): appId is StackAppId =>
   appHas(appId, "stack");
 export const isAdditiveAppId = (appId: string): appId is AdditiveAppId =>
   appHas(appId, "additive");
-export const isMcpAppId = (appId: string): appId is McpAppId =>
-  appHas(appId, "mcp");
-export const isPiFamilyApp = (appId: string): appId is AppIdWith<"piFamily"> =>
-  appHas(appId, "piFamily");
-export const usesEditorView = (appId: AppId): boolean =>
-  appHas(appId, "editorView");
 
 export function usesGeminiStyleForm(appId: string): boolean {
   return appId === "gemini" || appId === "agy";

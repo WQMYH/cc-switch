@@ -935,9 +935,11 @@ mod tests {
 
     #[test]
     fn rejects_missing_duplicate_relative_and_parent_paths() {
-        let equals =
-            parse_storage_options(&args(&[r"--data-dir=D:\example", r"--cache-dir=E:\fixture-cache"]))
-                .unwrap();
+        let equals = parse_storage_options(&args(&[
+            r"--data-dir=D:\example",
+            r"--cache-dir=E:\fixture-cache",
+        ]))
+        .unwrap();
         assert_eq!(equals.data, Some(PathBuf::from(r"D:\example")));
         assert_eq!(equals.cache, Some(PathBuf::from(r"E:\fixture-cache")));
         for values in [

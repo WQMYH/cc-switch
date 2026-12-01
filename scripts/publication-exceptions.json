@@ -1824,7 +1824,7 @@
       "Z:/fixture-data/../outside",
       "Z:/other"
     ],
-    "contentSHA256": "5d41910c2bb38b45362b7385145a7a2feedf7a0e163041a9d01f1a800523546d",
+    "contentSHA256": "a8859338d0eb0ade218af7815b806b1c2d62a88cc9ea6c37c5dad7da74f7c3de",
     "reason": "Exact fictional storage, quoting and installer fixtures; additionally bound to complete staged file content."
   },
   {

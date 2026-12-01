@@ -3457,8 +3457,10 @@ fn strict_codex_collection_respects_depth_and_deduplicates_rollouts() {
     fs::write(sessions.join("active.jsonl.zst"), []).unwrap();
     fs::write(sessions.join("too-deep").join("ignored.jsonl"), []).unwrap();
     assert_eq!(
-        collect_codex_session_files_strict(root.path()).unwrap(),
-        [plain.clone()]
+        collect_codex_session_files_strict(root.path())
+            .unwrap()
+            .as_slice(),
+        std::slice::from_ref(&plain)
     );
 
     let archives = root.path().join("archived_sessions");

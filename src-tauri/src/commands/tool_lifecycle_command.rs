@@ -2167,7 +2167,8 @@ mod tests {
             );
             assert!(!mcode.contains("npm"), "{mcode}");
 
-            let mcode_quoted = mcode_installer_update_command(r"C:\Users\example'brien\.minimax-code");
+            let mcode_quoted =
+                mcode_installer_update_command(r"C:\Users\example'brien\.minimax-code");
             let expected_mcode = powershell_encoded_command(
                 "$env:MCODE_INSTALL_DIR = 'C:\\Users\\example''brien\\.minimax-code'; irm https://filecdn.minimax.chat/public/install.ps1 | iex",
             );
@@ -2176,7 +2177,8 @@ mod tests {
                 Some(expected_mcode.as_str())
             );
 
-            let codex_bin = r"C:\Users\example'brien\AppData\Local\Programs\OpenAI\Codex\bin\codex.exe";
+            let codex_bin =
+                r"C:\Users\example'brien\AppData\Local\Programs\OpenAI\Codex\bin\codex.exe";
             let codex_real = r"\\?\C:\Users\example'brien\.codex\packages\standalone\releases\0.157.0-x86_64-pc-windows-msvc\bin\codex.exe";
             let codex = anchored_command_from_paths("codex", codex_bin, codex_real).unwrap();
             let expected_codex = powershell_encoded_command(

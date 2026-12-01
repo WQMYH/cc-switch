@@ -492,7 +492,8 @@ impl SkillService {
         // 不能只信 Content-Length（可以撒谎或缺失），必须按实际收到的字节数算。
         // 归档写进匿名临时文件（关闭即删，失败路径也不留残留），内存只占一个块。
         let mut response = response;
-        let mut body = std::io::BufWriter::new(tempfile::tempfile_in(crate::data_paths::ensure_temp_dir()?)?);
+        let mut body =
+            std::io::BufWriter::new(tempfile::tempfile_in(crate::data_paths::ensure_temp_dir()?)?);
         let mut received: u64 = 0;
         while let Some(chunk) = timeout(DOWNLOAD_STALL_TIMEOUT, response.chunk())
             .await

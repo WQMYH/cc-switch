@@ -85,7 +85,8 @@ pub(super) const RELEASES_URL: &str = "https://github.com/WQMYH/cc-switch/releas
 /// 检查更新
 #[tauri::command]
 pub async fn check_for_updates(handle: AppHandle) -> Result<bool, String> {
-    crate::host_open::open_url(&handle, RELEASES_URL).map_err(|e| format!("打开更新页面失败: {e}"))?;
+    crate::host_open::open_url(&handle, RELEASES_URL)
+        .map_err(|e| format!("打开更新页面失败: {e}"))?;
 
     Ok(true)
 }
@@ -97,7 +98,8 @@ pub async fn open_portable_update_download(
     version: String,
 ) -> Result<bool, String> {
     let _ = version;
-    crate::host_open::open_url(&handle, RELEASES_URL).map_err(|e| format!("打开更新页面失败: {e}"))?;
+    crate::host_open::open_url(&handle, RELEASES_URL)
+        .map_err(|e| format!("打开更新页面失败: {e}"))?;
 
     Ok(true)
 }
@@ -1252,10 +1254,7 @@ mod tests {
 
     #[test]
     fn external_release_page_is_owned() {
-        assert_eq!(
-            RELEASES_URL,
-            "https://github.com/WQMYH/cc-switch/releases"
-        );
+        assert_eq!(RELEASES_URL, "https://github.com/WQMYH/cc-switch/releases");
     }
 
     #[test]

@@ -1060,6 +1060,7 @@ struct CodexFileSyncResult {
 }
 
 /// 同步 Codex 使用数据（从 JSONL 会话日志）
+#[cfg(test)]
 pub fn sync_codex_usage(db: &Database) -> Result<SessionSyncResult, AppError> {
     sync_codex_usage_with_cursors(db, &crate::services::session_usage::load_sync_cursors(db)?)
 }

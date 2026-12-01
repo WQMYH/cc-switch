@@ -1,6 +1,10 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignoreExportsUsedInFile": true,
-  "ignore": ["src/components/ui/**"],
+  "ignore": [
+    "src/components/ui/**",
+    "src-tauri/vendor/tauri-plugin-window-state/api-iife.js",
+    "src-tauri/vendor/tauri-plugin-window-state/guest-js/index.ts"
+  ],
   "ignoreDependencies": ["@vitest/coverage-v8"]
 }

@@ -972,7 +972,7 @@ impl Database {
     }
 
     fn backup_database_file_from_conn_with_hook<F>(
-        backup_file_guard: &BackupFileOperationGuard,
+        _backup_file_guard: &BackupFileOperationGuard,
         source_conn: &Connection,
         before_publish: F,
     ) -> Result<Option<PublishedDatabaseBackup>, AppError>

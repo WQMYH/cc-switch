@@ -5055,7 +5055,6 @@ mod tests {
         if let Some(fixture) = std::env::var_os(FIXTURE_ENV).map(std::path::PathBuf::from) {
             let app_dir = fixture.join(".cc-switch");
             assert_eq!(crate::config::get_app_config_dir(), app_dir);
-            assert!(SCHEMA_VERSION >= 27);
             let db = Database::init()?;
             let conn = lock_conn!(db.conn);
             assert_eq!(Database::get_user_version(&conn)?, SCHEMA_VERSION);

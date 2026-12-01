@@ -17,12 +17,12 @@ mod commands;
 mod config;
 mod config_directory;
 mod copilot_config;
+mod copilot_vscode;
 #[cfg(windows)]
 mod data_migration;
 mod data_paths;
 #[cfg(windows)]
 mod data_permissions;
-mod copilot_vscode;
 mod database;
 mod deeplink;
 mod dsh_config;

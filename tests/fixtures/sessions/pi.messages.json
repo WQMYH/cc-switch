@@ -184,7 +184,7 @@
         "callId": "toolu_03PiEdit",
         "status": "success",
         "preview": "Successfully replaced text in /Users/example/Projects/demo-app/src/components/LoginButton.tsx.",
-        "totalLen": 96,
+        "totalLen": 94,
         "lineCount": 1,
         "truncated": false
       }

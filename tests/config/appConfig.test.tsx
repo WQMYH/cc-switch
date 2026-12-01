@@ -50,22 +50,25 @@ describe("DeepSeek Harness capabilities", () => {
 });
 
 describe("local application compatibility", () => {
-  it("keeps ZCode routing and Qoder visibility without inventing a Qoder AppId", () => {
-    expect(isModeAppId("zcode")).toBe(true);
+  it("uses official ZCode capabilities and excludes Qoder from new app defaults", () => {
+    expect(isModeAppId("zcode")).toBe(false);
+    expect(isProxyAppId("zcode")).toBe(false);
     expect(isAdditiveAppId("zcode")).toBe(true);
     expect(APP_IDS).toContain("zcode");
     expect(APP_IDS).not.toContain("qoder");
-    expect(DEFAULT_VISIBLE_APPS.qoder).toBe(true);
+    expect(DEFAULT_VISIBLE_APPS.zcode).toBe(true);
+    expect(DEFAULT_VISIBLE_APPS).not.toHaveProperty("qoder");
   });
 });
 
-// Antigravity shares management UI, but has independent configuration and no CCS proxy.
+// Antigravity follows the upstream capability table, including the local proxy.
 describe("Antigravity capabilities", () => {
-  it("supports skills and MCP with direct provider switching", () => {
+  it("supports skills and MCP with upstream proxy capabilities", () => {
     expect(SKILLS_APP_IDS).toContain("agy");
     expect(MCP_APP_IDS).toContain("agy");
     expect(isAdditiveAppId("agy")).toBe(false);
-    expect(isProxyAppId("agy")).toBe(false);
+    expect(isProxyAppId("agy")).toBe(true);
+    expect(isModeAppId("agy")).toBe(true);
   });
 });
 

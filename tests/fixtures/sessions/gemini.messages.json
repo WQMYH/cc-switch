@@ -146,7 +146,7 @@
         "callId": "replace-1791014588001-a7e4",
         "status": "success",
         "preview": "Successfully modified file: /Users/example/Projects/demo-app/src/config.ts (1 replacements).",
-        "totalLen": 94,
+        "totalLen": 92,
         "lineCount": 1,
         "truncated": false
       },
